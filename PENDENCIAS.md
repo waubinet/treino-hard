@@ -1,5 +1,10 @@
 # Pendências reais
 
+## 3.11.1
+
+- Auditoria móvel de Empurrar A: 3 aquecimentos e 20 séries, pausa e recarga. Bloqueio de zero repetições, proteção de correções contra desfazer e CSV com check-in, Luna, tipo de atividade e FC. 160 testes de dados e 90 de navegador.
+- Validação local: testes unitários, Chrome e offline aprovados. iPhone, instalação nativa e leitor de tela real pendentes.
+
 ## 3.11.0
 
 - Check-in opcional na finalização, com energia, desconforto e nota curta. Esquema 16 sem respostas retroativas. 160 testes de dados e 88 de navegador.

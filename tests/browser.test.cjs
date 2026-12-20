@@ -68,6 +68,9 @@ test('Atividades locais: lote inválido, repetição e treino sem crédito de ca
   assert.equal((await readStoredDocument(page)).cardio.length,2);
   await openTab(page,'Evolução');
   assert.match(await page.locator('#fordo').innerText(),/22 min/);
+  await openTab(page,'Ajustes');
+  const exported=await downloadToDisk(page,scratchDir(t),()=>page.getByRole('button',{name:'Exportar CSV',exact:true}).click());
+  assert.match(exported.text,/treino_importado.*FC média 122 bpm/);
   assert.deepEqual(errors,[]);
 });
 
@@ -89,6 +92,27 @@ test('Lembrete depende de registros novos e só baixa por clique', async t => {
   assert.deepEqual(errors,[]);
 });
 
+test('Auditoria: zero reps não confirma e desfazer não apaga correção posterior', async t=>{
+  const {page,errors}=await openApp(t,{fixedTime:SEGUNDA_FIXA});
+  await openTab(page,'Empurrar A');
+  const card=page.locator('#exercicio-chest_press_machine');
+  const row=card.locator('.set-row:not(.is-warmup)').first();
+  const reps=row.locator('[data-field=reps]');
+  const confirm=row.locator('[data-action=set-complete]');
+  await reps.fill('0');
+  await confirm.click();
+  await page.getByText(/Informe as repetições/).first().waitFor({timeout:3000});
+  assert.equal(await confirm.getAttribute('aria-pressed'),'false');
+  await reps.fill('12');
+  await confirm.click();
+  const undo=card.locator('[data-action=timer-undo]');
+  await undo.waitFor();
+  await reps.fill('13');
+  assert.equal(await undo.isVisible(),false);
+  assert.equal(await reps.inputValue(),'13');
+  assert.deepEqual(errors,[]);
+});
+
 test('Check-in opcional persiste após encerrar parcial e fica somente leitura', async t=>{
   const {page,errors}=await openApp(t,{fixedTime:SEGUNDA_FIXA});
   await openTab(page,'Empurrar A');
@@ -103,6 +127,9 @@ test('Check-in opcional persiste após encerrar parcial e fica somente leitura',
   await openTab(page,'Empurrar A');
   assert.equal(await page.locator('[data-action=quick-check]').count(),0);
   assert.match(await page.locator('body').innerText(),/Energia: alta · Desconforto: leve · Check teste/);
+  await openTab(page,'Ajustes');
+  const csv=await downloadToDisk(page,scratchDir(t),()=>page.getByRole('button',{name:'Exportar CSV',exact:true}).click());
+  assert.match(csv.text,/Energia: alta; Desconforto: leve; Check teste/);
   assert.deepEqual(errors,[]);
 });
 
@@ -118,6 +145,9 @@ test('Domingo livre com a Luna persiste', async t => {
   await page.locator('.timeline-item').filter({hasText:'Com a Luna'}).first().waitFor();
   await reloadApp(page);
   assert.equal((await readStoredDocument(page)).cardio[0].withLuna,true);
+  await openTab(page,'Ajustes');
+  const csv=await downloadToDisk(page,scratchDir(t),()=>page.getByRole('button',{name:'Exportar CSV',exact:true}).click());
+  assert.match(csv.text,/Com a Luna/);
   assert.deepEqual(errors,[]);
 });
 
@@ -624,6 +654,60 @@ test('fluxos essenciais funcionam em Chrome, responsivo e offline', {timeout: 90
   await context.setOffline(false);
 
   assert.deepEqual(errors, []);
+});
+
+test('Auditoria móvel: aquecimento, 20 séries, correção, descanso, pausa e FORDO', {timeout:180000}, async t=>{
+  const {page,errors}=await openApp(t,{fixedTime:SEGUNDA_FIXA,viewport:{width:390,height:844}});
+  await openTab(page,'Empurrar A');
+  const button=name=>page.getByRole('button',{name,exact:true});
+  await button('Iniciar treino').click();
+  await waitStatus(page,'Iniciado');
+  const warmups=page.locator('.set-row.is-warmup');
+  assert.equal(await warmups.count(),3);
+  for(let i=0;i<3;i++){
+    await warmups.nth(i).locator('[data-field=load]').fill(String(10+i*5));
+    await warmups.nth(i).locator('[data-field=reps]').fill('8');
+  }
+  const rows=page.locator('.set-row:not(.is-warmup)');
+  assert.equal(await rows.count(),20);
+  for(let i=0;i<20;i++){
+    const row=rows.nth(i);
+    await row.locator('[data-field=load]').fill(i<3?'32,5':'15');
+    await row.locator('[data-field=reps]').fill('12');
+    await row.locator('[data-field=rir]').selectOption('3');
+    const confirm=row.locator('[data-action=set-complete]');
+    await confirm.click();
+    await row.locator('[data-action=set-complete][aria-pressed=true]').waitFor();
+    if(i===0){
+      await row.locator('[data-field=reps]').fill('13');
+      await confirm.click();
+      await row.locator('[data-action=set-complete][aria-pressed=true]').waitFor();
+      await openSetMore(row);
+      await row.getByRole('button',{name:'Iniciar descanso desta série'}).click();
+      await page.locator('#timer-bar [data-action=timer-add]').click();
+      await page.locator('#timer-bar [data-action=timer-stop]').click();
+    }
+    if(i===2){
+      await button('Pausar').click();
+      await waitStatus(page,'Pausado');
+      await reloadApp(page);
+      await openTab(page,'Empurrar A');
+      await button('Retomar').click();
+      await waitStatus(page,'Iniciado');
+      assert.equal(await rows.first().locator('[data-field=reps]').inputValue(),'13');
+      assert.equal(await warmups.last().locator('[data-field=load]').inputValue(),'20');
+    }
+  }
+  await page.locator('[name=check-energy]').nth(1).check();
+  await button('Finalizar treino').click();
+  await fecharResumo(page);
+  await waitStatus(page,'Concluído');
+  const session=(await readStoredDocument(page)).sessions.find(s=>s.workoutId==='push_a');
+  assert.equal(session.checkIn.energy,'ok');
+  assert.equal(session.exercises.flatMap(e=>e.sets).filter(s=>s.type==='work' && s.completedAt).length,20);
+  await openTab(page,'Evolução');
+  assert.match(await page.locator('#fordo').innerText(),/1 de 6 planejados/);
+  assert.deepEqual(errors,[]);
 });
 
 test('ciclo de vida da sessão persiste status, horários e séries após recarregar', {timeout: 120000}, async t => {

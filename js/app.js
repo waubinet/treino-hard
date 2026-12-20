@@ -1682,7 +1682,7 @@
         if (!groups.has(key)) groups.set(key, {key, exercise, variationId: log.variationId, machineId: log.machineId, side: log.side, ranges: new Set(), points: []});
         groups.get(key).ranges.add(range);
         const workSets = log.sets.filter(set => set.type === 'work');
-        const completed = workSets.filter(set => set.status === 'completed' && set.reps && Core.isSetConfirmed(set));
+        const completed = workSets.filter(set => set.status === 'completed' && Number(set.reps) > 0 && Core.isSetConfirmed(set));
         if (!workSets.length) return;
         const loads = completed.map(set => Number(set.load) || 0);
         const reps = completed.map(set => Number(set.reps) || 0);
@@ -2633,7 +2633,7 @@
     const previousUndo = lastSetUndo;
     const previousSet = Core.deepClone(set);
     const confirmedStatus = set.status || 'completed';
-    if (confirmedStatus === 'completed' && !set.reps) {
+    if (confirmedStatus === 'completed' && !(Number(set.reps) > 0)) {
       showNotice('Informe as repetições ou escolha outro status antes de concluir a série.', 'warning');
       return;
     }
@@ -3231,7 +3231,7 @@
     if (action === 'set-rest-select') {
       if (target.value !== 'custom') {
         const set = log.sets.find(item => item.id === target.dataset.setId);
-        if (set) { set.nextRestSeconds = Number(target.value) || 0; await persist('Intervalo da série atualizado.', true); }
+        if (set) { assignSetField(set,'nextRestSeconds',target.value); await persist('Intervalo da série atualizado.', true); }
       }
       return;
     }
@@ -3275,6 +3275,14 @@
     else if (fieldName === 'nextRestSeconds') set.nextRestSeconds = Math.max(0, Math.min(1800, Number(value) || 0));
     else if (fieldName === 'note') set.note = Core.cleanText(value, 200);
     if (['load', 'reps', 'rir'].includes(fieldName) && String(set[fieldName]) !== previous) set.completedAt = '';
+    // Uma edição posterior não pode ser sobrescrita pelo retrato anterior à confirmação.
+    const undo = lastSetUndo;
+    if (undo && String(set[fieldName]) !== previous &&
+        findSet(findSession(undo.sessionId),undo.exerciseId,undo.setId).set === set) {
+      lastSetUndo = null;
+      document.querySelectorAll('.quickrow [data-action="timer-undo"]').forEach(node=>node.remove());
+      updateTimerUndoState();
+    }
     return wasConfirmed && !Core.isSetConfirmed(set);
   }
 
@@ -3798,13 +3806,21 @@
         }
         log.sets.forEach((set, index) => rows.push(['musculacao', session.id, session.actualDate || session.plannedDate, set.completedAt ? new Date(set.completedAt).toLocaleTimeString('pt-BR') : '', workout ? workout.label : session.workoutId, session.week, session.status, exercise ? exercise.name : log.exerciseId, log.variationId, log.machineId, log.side, index + 1, set.type, set.load, set.reps, set.rir, set.status, set.nextRestSeconds, set.status === 'pain' || log.feeling === 'pain' ? 'sim' : 'não', log.feedback, '', '', '', '', '', '', [set.note, executionFeedbackText(log) ? `Controle da execução: ${executionFeedbackText(log)}` : ''].filter(Boolean).join('; ')]));
       });
+      if (session.checkIn) {
+        const {energy,pain,note} = session.checkIn;
+        const description = [energy && 'Energia: '+energy,pain && 'Desconforto: '+pain,note].filter(Boolean).join('; ');
+        if (description) rows.push(['check_in', session.id, session.actualDate || session.plannedDate, '', workout.label, session.week, session.status, ...Array(19).fill(''), description]);
+      }
       if (session.postLegCheck) {
         const check = session.postLegCheck;
         const description = [check.noRelevantChange ? 'Sem mudança relevante' : '', ...Object.keys(POST_LEG_CHECK_LABELS).filter(flag => check[flag]).map(flag => POST_LEG_CHECK_LABELS[flag]), check.note].filter(Boolean).join('; ');
         rows.push(['check_apos_pernas', session.id, session.actualDate || session.plannedDate, '', workout.label, session.week, session.status, '', '', '', '', '', '', '', '', '', '', '', check.rightCalfPain || check.kneePain || check.anklePain ? 'sim' : 'não', '', '', '', '', '', '', '', description]);
       }
     });
-    state.cardio.forEach(item => rows.push(['cardio', item.relatedSessionId, item.date, item.startTime, '', '', item.status, '', '', '', '', '', '', '', '', '', '', '', item.status === 'not_pain' || item.legDayFlags.rightCalfPain || item.legDayFlags.kneePain || item.legDayFlags.anklePain ? 'sim' : 'não', item.discomfort, item.durationMinutes, item.distanceKm, item.effort, '', '', '', item.note]));
+    state.cardio.forEach(item => {
+      const description = [item.importedType && 'Importado · FC média '+item.averageHR+' bpm',item.withLuna && 'Com a Luna',item.note].filter(Boolean).join('; ');
+      rows.push([item.importedType === 'workout' ? 'treino_importado' : 'cardio', item.relatedSessionId, item.date, item.startTime, '', '', item.status, '', '', '', '', '', '', '', '', '', '', '', item.status === 'not_pain' || item.legDayFlags.rightCalfPain || item.legDayFlags.kneePain || item.legDayFlags.anklePain ? 'sim' : 'não', item.discomfort, item.durationMinutes, item.distanceKm, item.effort, '', '', '', description]);
+    });
     state.measurements.forEach(item => Object.entries(Measurements.METRICS).forEach(([key, metric]) => {
       if (!item[key]) return;
       rows.push(['medida', '', item.date, item.measuredAt ? new Date(item.measuredAt).toLocaleTimeString('pt-BR') : '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', metric.label, item[key], metric.unit, item.note]);
