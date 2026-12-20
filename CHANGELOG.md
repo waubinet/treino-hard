@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.11.0
+
+- Check-in opcional na finalização, com energia, desconforto e nota curta. Esquema 16 sem respostas retroativas. 160 testes de dados e 88 de navegador.
+- Validação local: testes unitários, Chrome e offline aprovados. iPhone, instalação nativa e leitor de tela real pendentes.
+
 ## 3.10.1
 
 - Lembrete local após mais de 14 dias com novos registros em Hoje e Ajustes. Exportação JSON apenas por ação manual.

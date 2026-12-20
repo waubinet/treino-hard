@@ -871,6 +871,27 @@
     ]);
   }
 
+  function quickCheck(session) {
+    const c = session.checkIn || {};
+    if (!['started','paused'].includes(session.status)) {
+      return c.energy || c.pain || c.note ? element('p',{className:'info-box',text:'Check-in · Energia: '+(c.energy||'—')+' · Desconforto: '+(c.pain||'—')+' · '+(c.note||'')}) : null;
+    }
+    const dataset = key=>({action:'quick-check',sessionId:session.id,field:key});
+    const choices = (key,title,values)=>element('fieldset',{className:'measurement-group'},[
+      element('legend',{text:title}),
+      element('div',{className:'button-row'},[...values,''].map(value=>element('label',{className:'check-field'},[
+        element('input',{attrs:{type:'radio',name:'check-'+key},props:{value,checked:(c[key]||'')===value},dataset:dataset(key)}),
+        element('span',{text:value||'Pular'})
+      ])))
+    ]);
+    return element('section',{className:'card'},[
+      element('h3',{text:'Check-in pós-treino · opcional'}),
+      choices('energy','Energia',['baixa','ok','alta']),
+      choices('pain','Dor ou desconforto',['nenhum','leve','moderado']),
+      field('Nota curta',element('input',{className:'input',attrs:{type:'text',maxlength:'160'},props:{value:c.note||''},dataset:dataset('note')}))
+    ]);
+  }
+
   function renderSessionActions(session) {
     const actions = [];
     if (session.status === 'planned') actions.push(button('Iniciar treino', 'session-start', 'primary-button', {sessionId: session.id}));
@@ -1497,6 +1518,7 @@
         ['started', 'paused'].includes(session.status)
           ? button('Finalizar treino do dia', 'session-complete', `workoutfinish${progress.total && progress.done === progress.total ? ' on' : ''}`, {sessionId: session.id})
           : null,
+        quickCheck(session),
         renderSessionActions(session)
       ]),
       readOnly ? element('div', {className: 'session-readonly-banner', attrs: {role: 'status'}}, [
@@ -3265,6 +3287,13 @@
   function handleInput(event) {
     const target = event.target;
     if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) return;
+    if (target.dataset.action==='quick-check') {
+      const s=findSession(target.dataset.sessionId);
+      if (!s || storage.writeBlocked || !['started','paused'].includes(s.status)) return;
+      s.checkIn={...s.checkIn,[target.dataset.field]:Core.cleanText(target.value,160)};
+      queueInputSave();
+      return;
+    }
     const measurementForm = target.closest('form[data-form="measurement"]');
     if (measurementForm && !storage.writeBlocked) { captureMeasurementDraft(measurementForm); return; }
     const action = target.dataset.action;

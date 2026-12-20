@@ -6,8 +6,8 @@
   const APP_ID = 'treino-hard-fofo';
   // Versão do aplicativo: muda a cada publicação funcional.
   // O esquema persistido só muda quando o formato gravado realmente muda.
-  const APP_VERSION = '3.10.1';
-  const SCHEMA_VERSION = 15;
+  const APP_VERSION = '3.11.0';
+  const SCHEMA_VERSION = 16;
   const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
   const MAX_SESSIONS = 5000;
   const MAX_SERIES_PER_EXERCISE = 64;
@@ -477,7 +477,15 @@
     };
     const validateSession = (session, label) => {
       requireRecord(session, label);
-      knownKeys(session, ['id', 'workoutId', 'plannedDate', 'actualDate', 'week', 'status', 'startedAt', 'pausedAt', 'pausedSeconds', 'completedAt', 'durationSeconds', 'rescheduledFrom', 'note', 'cardioId', 'exercises', 'createdAt', 'updatedAt'].concat(snapshotSchema ? ['workoutSnapshot', 'postLegCheck'] : []), label);
+      knownKeys(session, ['id', 'workoutId', 'plannedDate', 'actualDate', 'week', 'status', 'startedAt', 'pausedAt', 'pausedSeconds', 'completedAt', 'durationSeconds', 'rescheduledFrom', 'note', 'cardioId', 'exercises', 'createdAt', 'updatedAt'].concat(snapshotSchema ? ['workoutSnapshot', 'postLegCheck'] : [],value.schemaVersion>=16?['checkIn']:[]), label);
+      if (hasOwn(session,'checkIn')) {
+        const c = session.checkIn;
+        requireRecord(c,label);
+        knownKeys(c,['energy','pain','note'],label);
+        requireEnum(c,'energy',['baixa','ok','alta'],label,true);
+        requireEnum(c,'pain',['nenhum','leve','moderado'],label,true);
+        requireText(c,'note',label,160,false);
+      }
       requireId(session, 'id', label, true);
       requireId(session, 'workoutId', label, true);
       if ((!snapshotSchema && !legacyWorkout(session.workoutId)) || !validDate(session.plannedDate)) fail(`${label} inválida`);
@@ -889,6 +897,7 @@
     if (schemaVersion >= 13) {
       output.workoutSnapshot = isRecord(value.workoutSnapshot) ? deepClone(value.workoutSnapshot) : null;
       output.postLegCheck = normalizePostLegCheck(value.postLegCheck);
+      if (schemaVersion>=16 && value.checkIn) output.checkIn = deepClone(value.checkIn);
     }
     return output;
   }
@@ -1359,6 +1368,13 @@
     value = deepClone(value);
     value.schemaVersion = 15;
     value.migrationLog.push({at:new Date().toISOString(),from:14,to:15,summary:'Atividades anteriores continuam sem marca de importação.'});
+    return migrate15To16(value);
+  }
+
+  function migrate15To16(value) {
+    value = deepClone(value);
+    value.schemaVersion = 16;
+    value.migrationLog.push({at:new Date().toISOString(),from:15,to:16,summary:'Sessões antigas permanecem sem check-in.'});
     const normalized = normalizeState(value);
     assertCurrentStateStructure(normalized);
     return normalized;
@@ -1372,7 +1388,8 @@
     if (!Number.isInteger(version) || version < 1) throw new Error('O documento declara um esquema inválido; nada foi migrado.');
     if (version > SCHEMA_VERSION) throw new Error('O backup foi criado por uma versão mais nova do aplicativo.');
     if (version < 10 && (Object.prototype.hasOwnProperty.call(payload, 'sessions') || Object.prototype.hasOwnProperty.call(payload, 'state'))) throw new Error('O formato de sessões não corresponde ao esquema declarado; nada foi migrado.');
-    if (version === 15) return normalizeState(validateNewStateEnvelope(payload));
+    if (version === 16) return normalizeState(validateNewStateEnvelope(payload));
+    if (version === 15) return migrate15To16(validateNewStateEnvelope(payload));
     if (version === 14) return migrate14To15(validateNewStateEnvelope(payload));
     if (version === 13) return migrate13To14(validateNewStateEnvelope(payload));
     if (version === 12) return migrate12To13(validateNewStateEnvelope(payload));
@@ -1584,6 +1601,7 @@
     if (!date || !sessionWorkout(session)) throw new Error('Data ou ficha da sessão inválida.');
     const copy = deepClone(session);
     const timestamp = new Date().toISOString();
+    delete copy.checkIn;
     Object.assign(copy, {id: uid('session'), plannedDate: date, actualDate: '', status: 'planned', startedAt: '', pausedAt: '', pausedSeconds: 0, completedAt: '', durationSeconds: 0, rescheduledFrom: session.plannedDate, note: '', cardioId: '', postLegCheck: null, createdAt: timestamp, updatedAt: timestamp});
     copy.exercises = session.exercises.map(log => {
       const next = createExerciseLog(sessionExercise(session, log.exerciseId), week, {variationId: log.variationId, sideMode: log.sideModeSnapshot});
