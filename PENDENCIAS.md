@@ -1,5 +1,10 @@
 # Pendências reais
 
+## 3.7.3
+
+- Foco visível na série pendente, grupos acessíveis e campos em duas linhas até 440 px
+- Validação local: testes unitários, Chrome e offline aprovados. iPhone, instalação nativa e leitor de tela real pendentes.
+
 ## Rodada 3.7.2 — fluxos funcionais — 2026-10-23
 
 - Publicados: Hoje por estado, atalho para item pendente/lado, âncoras de mobilidade, foco de navegação, rascunho de Medidas com descarte explícito, proteção do rascunho na atualização PWA e descanso/desfazer contextual. Detalhes em `FUNCIONALIDADE-3.7.2.md`.

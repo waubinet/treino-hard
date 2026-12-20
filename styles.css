@@ -2336,13 +2336,15 @@ details[open] > summary::after {
 }
 
 
-/* Em 320 px a linha da série quebra em duas: carga × reps em cima,
+/* Em telas estreitas a linha da série quebra em duas: carga × reps em cima,
    RIR e confirmação embaixo. Nada some e nada transborda. */
 @media (max-width: 370px) {
   .session-actions {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
 
+@media (max-width: 440px) {
   .srow {
     flex-wrap: wrap;
     row-gap: 7px;

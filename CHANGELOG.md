@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.7.3
+
+- Foco visível na série pendente, grupos acessíveis e campos em duas linhas até 440 px
+- Validação local: testes unitários, Chrome e offline aprovados. iPhone, instalação nativa e leitor de tela real pendentes.
+
 ## [3.7.1] — organização e legibilidade da interface — 2026-10-23
 
 - Resumo da sessão com descrição em largura total e ações em grade responsiva, mantendo todas as ações e sua ordem no DOM. Iniciar/Retomar ocupam linha própria; cancelar fica visualmente secundário, sem perder identificação de ação destrutiva.

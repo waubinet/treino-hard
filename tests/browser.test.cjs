@@ -4335,6 +4335,11 @@ test('funcional: próximo pendente alcança mobilidade e primeira série útil s
   await page.locator('.today-card').getByRole('button', {name: 'Continuar treino', exact: true}).click();
   const second = page.locator('#exercicio-chest_press_machine .set-row:not(.is-warmup)').nth(1).locator('.set-field-load input');
   assert.equal(await second.evaluate(node => node === document.activeElement), true, 'continuar deve chegar à série pendente, não ao botão Marcar');
+  assert.equal(await second.evaluate(node => {
+    const r = node.getBoundingClientRect();
+    return r.top > document.querySelector('.tabs-nav').getBoundingClientRect().bottom && r.bottom < innerHeight;
+  }), true);
+  assert.match(await second.evaluate(node => node.closest('[role="group"]').getAttribute('aria-label')), /Supino reto · série de trabalho 2/);
   await openTab(page, 'Pernas A');
   await page.getByRole('button', {name: 'Ir ao próximo pendente', exact: true}).click();
   const mobility = page.locator(`#exercicio-${firstMobility.exerciseId}`);

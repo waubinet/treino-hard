@@ -1157,7 +1157,8 @@
       row.push(button(confirmed ? '✓' : '○', 'set-complete', `setok${confirmed ? ' on' : ''}`, dataset,
         {'aria-label': confirmed ? `Atualizar série ${tag}` : `Concluir série ${tag}`, 'aria-pressed': confirmed ? 'true' : 'false'}));
     }
-    return element('div', {className: `set-row${warmup ? ' is-warmup' : ''}${confirmed ? ' is-complete' : ''}`}, [
+    return element('div', {className: `set-row${warmup ? ' is-warmup' : ''}${confirmed ? ' is-complete' : ''}`,
+      attrs: {role: 'group', 'aria-label': `${name} · ${warmup ? 'aquecimento' : 'série de trabalho'} ${displayIndex}`}}, [
       element('div', {className: 'srow'}, row),
       element('details', {className: 'setmore', attrs: {id: `${idBase}-more`}}, [
         element('summary', {text: 'Mais', attrs: {id: `${idBase}-more-summary`}}),
@@ -1203,7 +1204,6 @@
     }
     const card = document.getElementById(`exercicio-${exerciseId}`);
     if (!card) return;
-    card.scrollIntoView({behavior: 'auto', block: 'start'});
     const row = isSessionEditable(session) && card.querySelector('.set-row:not(.is-warmup):not(.is-complete)');
     const load = row && row.querySelector('.set-field-load input');
     const reps = row && row.querySelector('.set-field-reps input');
@@ -1213,6 +1213,7 @@
     if (target) {
       if (!target.matches('input, select, button')) target.setAttribute('tabindex', '-1');
       target.focus({preventScroll: true});
+      target.scrollIntoView({behavior: 'instant', block: 'center'});
     }
   }
 
