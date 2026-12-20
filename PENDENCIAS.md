@@ -1,5 +1,10 @@
 # Pendências reais
 
+## 3.8.1
+
+- Recordes por exercício, variação, máquina e lado com data e selo de carga e volume
+- Validação local: testes unitários, Chrome e offline aprovados. iPhone, instalação nativa e leitor de tela real pendentes.
+
 ## 3.8.0
 
 - Resumo semanal FORDO na aba Evolução

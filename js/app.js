@@ -1293,6 +1293,29 @@
     return logs.find(log => log.side === chosen) || logs[0];
   }
 
+  function personalRecords(points) {
+    const records = {};
+    for (const p of points) {
+      if (p.deload || !p.maxLoad) continue;
+      for (const metric of ['maxLoad','setVolume']) {
+        if (p[metric] > (records[metric]?.value || 0)) records[metric] = {value:p[metric], date:p.date};
+      }
+    }
+    return records;
+  }
+
+  function recordBadge(session, log) {
+    if (log.prescriptionSnapshot.deload || !['started','paused','completed','partial'].includes(session.status)) return null;
+    const sets = log.sets.filter(s => isProgressionEligibleSet(s) && +s.load && +s.reps);
+    if (!sets.length) return null;
+    const points = comparisonRecords().find(g => g.key === exerciseLoadKey(log))?.points || [];
+    const prior = personalRecords(points.filter(p => p.sessionId !== session.id && p.time < (session.startedAt || session.completedAt)));
+    const wins = [];
+    if (prior.maxLoad && sets.some(s => +s.load > prior.maxLoad.value)) wins.push('carga');
+    if (prior.setVolume && sets.some(s => Math.round(s.load*s.reps*100)/100 > prior.setVolume.value)) wins.push('volume');
+    return wins.length ? statusBadge('PR · ' + wins.join(' e ') + (log.side && log.side !== 'both' ? ' · '+sideLabel(log.side) : ''), 'is-complete') : null;
+  }
+
   function renderStrengthExercise(session, workoutExercise, logs, order) {
     const exerciseLog = activeSideLog(session, logs);
     const snapshot = exerciseLog.prescriptionSnapshot;
@@ -1357,6 +1380,7 @@
           element('h3', {className: 'cname', text: `${order}. ${workoutExercise.name}`}),
           workoutExercise.detail ? element('p', {className: 'cdetail', text: workoutExercise.detail}) : null,
           element('div', {className: 'badges'}, [
+            ...logs.map(log => recordBadge(session, log)),
             statusBadge(workoutExercise.category === 'accessory' ? 'Acessório' : 'Periodizado', 'b-per'),
             snapshot.deload ? statusBadge('Deload', 'is-deload') : null,
             logs.length > 1 ? statusBadge('Unilateral', 'is-side') : null
@@ -1588,6 +1612,8 @@
         const reps = completed.map(set => Number(set.reps) || 0);
         const rirs = completed.map(set => Core.rirNumber(set.rir)).filter(value => value != null);
         groups.get(key).points.push({
+          time: session.startedAt || session.completedAt || (session.actualDate || session.plannedDate) + 'T00:00:00.000Z',
+          setVolume: Math.max(0,...completed.map(s=>Math.round(s.load*s.reps*100)/100)),
           date: session.actualDate || session.plannedDate,
           sessionId: session.id,
           workout: workout.label,
@@ -1606,7 +1632,7 @@
     return [...groups.values()].map(group => {
       const variant = group.exercise.variants.find(item => item.id === group.variationId);
       group.label = `${group.exercise.name} · ${variant ? variant.label : group.variationId || 'variação padrão'} · ${group.machineId || 'máquina não identificada'} · ${sideLabel(group.side)}`;
-      group.points.sort((a, b) => a.date.localeCompare(b.date));
+      group.points.sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
       return group;
     }).sort((a, b) => {
       const aConfig = Core.equipmentLoadStepKey(a.exercise.id, a.variationId, a.machineId);
@@ -1862,6 +1888,7 @@
     ]);
     if (!groups.some(group => group.key === evolutionSelection.key)) evolutionSelection.key = groups[0].key;
     const group = groups.find(item => item.key === evolutionSelection.key);
+    const records = personalRecords(group.points);
     const metricLabels = {maxLoad: 'Carga máxima (kg)', volume: 'Volume (kg × rep.)', reps: 'Maior número de repetições', rir: 'RIR médio'};
     const selector = element('div', {className: 'metric-controls'}, [
       field('Configuração comparável', element('select', {className: 'select', dataset: {action: 'evolution-key'}}, groups.map(item => option(item.key, item.label, item.key === group.key)))),
@@ -1877,6 +1904,12 @@
       renderMuscleVolumeCard(),
       renderMobilityHistoryCard(),
       selector,
+      element('section', {className:'card', attrs:{id:'personal-records'}}, [
+        element('h3',{text:'Recordes pessoais'}),
+        element('small',{text:group.label}),
+        ...[['maxLoad','Maior carga','kg'],['setVolume','Maior volume por série','kg × rep.']].map(([key,title,unit]) =>
+          element('p',{text:title + ': ' + (records[key] ? Core.formatLoad(records[key].value)+' '+unit+' · '+formatDate(records[key].date) : 'Sem série válida')}))
+      ]),
       renderSidePerformanceComparison(groups, group),
       element('section', {className: 'chart-card'}, [
         element('h3', {text: metricLabels[evolutionSelection.metric]}),

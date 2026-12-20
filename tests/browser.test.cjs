@@ -77,6 +77,13 @@ test('FORDO: semana local, sem inventar avanço nem contar tentativa não realiz
   assert.match(text,/30 min/);
   assert.match(text,/\+5 kg/);
   assert.doesNotMatch(text,/Contexto/);
+  const picker = page.locator('select[data-action="evolution-key"]');
+  await picker.selectOption(await picker.locator('option[value*="chest_press_machine"]').first().getAttribute("value"));
+  const records = await page.locator('#personal-records').innerText();
+  assert.match(records,/40 kg · 10\/08\/2026/);
+  assert.match(records,/480 kg × rep/);
+  await openTab(page,'Empurrar A');
+  assert.match(await page.locator('#exercicio-chest_press_machine .badges').innerText(),/PR · carga e volume/i);
   assert.deepEqual(errors,[]);
 });
 
