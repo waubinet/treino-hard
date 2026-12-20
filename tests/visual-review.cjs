@@ -9,7 +9,7 @@ const crypto = require('node:crypto');
 const assert = require('node:assert/strict');
 const {readLegacyState} = require('./legacy-fixture.cjs');
 const ROOT = path.resolve(__dirname, '..');
-const OUTPUT = path.join(ROOT, 'output', 'playwright', process.env.REVIEW_URL ? '3.7.3-public' : '3.7.3-local');
+const OUTPUT = path.join(ROOT, 'output', 'playwright', process.env.REVIEW_URL ? '3.8.0-public' : '3.8.0-local');
 
 async function main() {
   let server;
@@ -93,7 +93,7 @@ async function main() {
       storage.close();
       return data;
     });
-    assert.equal(migration.version, '3.7.3');
+    assert.equal(migration.version, '3.8.0');
     assert.equal(migration.schema, 13);
     assert.equal(migration.history, 4);
     assert.deepEqual(migration.curl, ['bilateral']);
@@ -184,12 +184,13 @@ async function main() {
     }
     await page.locator('.measurement-side-history').screenshot({path: path.join(OUTPUT, 'desktop-measures.png')});
     await page.getByRole('tab', {name: 'Evolução', exact: true}).click();
+    assert.match(await page.locator('#fordo').innerText(), /Treinos concluídos:.*Caminhada:.*Vacuum:/s);
     await page.locator('#mobility-history-details > summary').click();
     await page.locator('.mobility-history-card').screenshot({path: path.join(OUTPUT, 'mobility.png')});
     await page.evaluate(() => navigator.serviceWorker.ready);
     await page.reload({waitUntil: 'networkidle'});
     const caches = await page.evaluate(() => globalThis.caches.keys());
-    assert.ok(caches.includes('treino-hard-v3.7.3'));
+    assert.ok(caches.includes('treino-hard-v3.8.0'));
     await context.setOffline(true);
     await page.reload({waitUntil: 'domcontentloaded'});
     await ready();

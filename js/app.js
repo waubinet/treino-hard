@@ -1822,9 +1822,40 @@
     ]);
   }
 
+  function weeklyFordo(groups) {
+    const monday = startOfWeek(new Date());
+    const start = Core.localDateKey(monday);
+    const end = localDateFromOffset(monday, 6);
+    const inWeek = date => date >= start && date <= end;
+    const plan = state.sessions.filter(s => inWeek(s.plannedDate) && !['cancelled', 'rescheduled'].includes(s.status));
+    const walks = state.cardio.filter(c => inWeek(c.date) && !c.status.startsWith('not_'));
+    const minutes = walks.reduce((sum, c) => sum + c.durationMinutes, 0);
+    const days = new Set(state.homeRoutines.filter(h => inWeek(h.date)).map(h => h.date));
+    const weight = state.measurements.filter(m => inWeek(m.date) && m.weight).sort((a,b) => b.date.localeCompare(a.date) || b.savedAt.localeCompare(a.savedAt))[0];
+    const gains = [];
+    for (const group of groups) {
+      const valid = group.points.filter(p => !p.deload && p.maxLoad > 0);
+      const last = valid.filter(p => p.date < start).at(-1);
+      const best = Math.max(0, ...valid.filter(p => inWeek(p.date)).map(p => p.maxLoad));
+      if (last && best > last.maxLoad) gains.push({label: group.label, delta: Math.round((best - last.maxLoad)*100)/100});
+    }
+    gains.sort((a,b) => b.delta - a.delta);
+    return element('section', {className: 'card', attrs: {id: 'fordo'}}, [
+      element('h3', {text: 'FORDO · Resumo semanal'}),
+      element('p', {className: 'fine-print', text: formatDate(start) + ' a ' + formatDate(end)}),
+      element('p', {text: 'Treinos concluídos: ' + plan.filter(s => s.status === 'completed').length + ' de ' + plan.length + ' planejados'}),
+      element('p', {text: 'Caminhada: ' + minutes.toLocaleString('pt-BR') + ' min · Vacuum: ' + days.size + ' dia(s)'}),
+      element('strong', {text: 'Maiores avanços de carga'}),
+      element('p', {className: 'fine-print', text: 'Melhor carga da semana contra a última sessão anterior na mesma configuração, sem deload.'}),
+      gains.length ? element('ol', {}, gains.slice(0,3).map(g => element('li', {text: '+' + Core.formatLoad(g.delta) + ' kg · ' + g.label}))) : element('p', {text: 'Ainda não há aumentos comparáveis nesta semana.'}),
+      weight ? element('small', {text: 'Contexto · ' + formatDate(weight.date) + ': ' + Core.formatLoad(weight.weight) + ' kg'}) : null
+    ]);
+  }
+
   function renderEvolutionPanel() {
     const groups = comparisonRecords();
     if (!groups.length) return panelShell('evolution', 'Evolução', 'Comparações preservam exercício, variação, máquina e lado; a faixa aparece em cada ponto.', [
+      weeklyFordo(groups),
       renderMuscleVolumeCard(),
       renderMobilityHistoryCard(),
       element('div', {className: 'empty-state'}, [element('h3', {text: 'Sem sessões concluídas comparáveis'}), element('p', {text: 'Finalize ao menos uma sessão com séries de trabalho registradas.'})])
@@ -1842,6 +1873,7 @@
       element('span', {text: `${metricLabels[evolutionSelection.metric]}: ${point[evolutionSelection.metric] == null ? 'não informado' : Number(point[evolutionSelection.metric]).toLocaleString('pt-BR', {maximumFractionDigits: 2})}${point.bestSet ? ` · melhor série ${point.bestSet.load || '—'} kg × ${point.bestSet.reps}` : ''}`})
     ]));
     return panelShell('evolution', 'Evolução', 'Nenhuma linha conecta máquinas, variações ou lados diferentes; mudanças de faixa permanecem na mesma linha e são identificadas em cada ponto.', [
+      weeklyFordo(groups),
       renderMuscleVolumeCard(),
       renderMobilityHistoryCard(),
       selector,

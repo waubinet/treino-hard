@@ -51,6 +51,35 @@ function registerBrowserCleanup(t, browser, server) {
 // Segunda-feira usada nos cenários que dependem de existir treino no dia.
 const SEGUNDA_FIXA = new Date(2026, 7, 10, 8, 0, 0);
 
+test('FORDO: semana local, sem inventar avanço nem contar tentativa não realizada', async t => {
+  const {page,errors} = await openApp(t,{fixedTime:SEGUNDA_FIXA});
+  const data = await readStoredDocument(page);
+  const current = data.sessions.find(s=>s.workoutId==='push_a');
+  const stamp = '2026-08-10T11:00:00.000Z';
+  Object.assign(current,{status:'partial',startedAt:stamp,completedAt:stamp,actualDate:current.plannedDate});
+  const set = current.exercises[0].sets.find(s=>s.type==='work');
+  Object.assign(set,{load:'40',reps:'12',status:'completed',completedAt:stamp});
+  const earlier = await page.evaluate(() => {
+    const session = THFCore.createSession('push_a','2026-08-03',1,THFCore.defaultState().settings);
+    const stamp = '2026-08-03T11:00:00.000Z';
+    Object.assign(session,{status:'partial',startedAt:stamp,completedAt:stamp,actualDate:session.plannedDate});
+    Object.assign(session.exercises[0].sets.find(s=>s.type==='work'),{load:'35',reps:'12',status:'completed',completedAt:stamp});
+    return session;
+  });
+  data.sessions.push(earlier);
+  data.cardio = await page.evaluate(()=>['normal','not_pain'].map((status,i)=>THFCore.normalizeCardio({date:'2026-08-10',status,durationMinutes:30,legDayFlags:{}},i)));
+  await page.evaluate(d => THFCore.assertCurrentStateStructure(d), data);
+  await writeStoredDocument(page,data);
+  await reloadApp(page);
+  await openTab(page,'Evolução');
+  const text = await page.locator('#fordo').innerText();
+  assert.match(text,/0 de 6 planejados/);
+  assert.match(text,/30 min/);
+  assert.match(text,/\+5 kg/);
+  assert.doesNotMatch(text,/Contexto/);
+  assert.deepEqual(errors,[]);
+});
+
 test('autosave: carga digitada permanece após reload sem sair do campo ou confirmar série', async t => {
   const {page, errors} = await openApp(t, {fixedTime: SEGUNDA_FIXA});
   await openTab(page, 'Empurrar A');
@@ -1123,7 +1152,8 @@ test('caminhada e vacuum salvam todos os campos e sobrevivem ao reload', {timeou
 
   // O vacuum nunca entra no volume nem nos gráficos de musculação.
   await openTab(page, 'Evolução');
-  assert.doesNotMatch(await page.locator('#panel-evolution').innerText(), /[Vv]acuum/);
+  assert.match(await page.locator('#fordo').innerText(), /Caminhada: 35 min · Vacuum: 1 dia/);
+  assert.doesNotMatch(await page.locator('#panel-evolution > :not(#fordo)').allTextContents().then(parts=>parts.join(' ')), /[Vv]acuum/);
 
   assert.deepEqual(errors, []);
 });

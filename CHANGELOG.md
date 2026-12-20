@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.8.0
+
+- Resumo semanal FORDO na aba Evolução
+- Validação local: testes unitários, Chrome e offline aprovados. iPhone, instalação nativa e leitor de tela real pendentes.
+
 ## 3.7.3
 
 - Foco visível na série pendente, grupos acessíveis e campos em duas linhas até 440 px
