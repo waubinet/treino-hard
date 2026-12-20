@@ -105,7 +105,7 @@ test('schema 12 físico migra sem alterar qualquer campo histórico, inclusive a
   const input = app.clone(original);
   const migrated = app.Core.migratePayload(input);
   assert.deepEqual(plain(input), original, 'migration must not mutate its recovery source');
-  assert.equal(migrated.schemaVersion, 13);
+  assert.equal(migrated.schemaVersion, 14);
   assert.equal(migrated.revision, original.revision);
   assert.deepEqual(plain(migrated.settings.sideTracking), {enabled: true, affectedSide: 'right'});
   assert.deepEqual(plain(migrated.settings.equipmentLoadSteps), original.settings.equipmentLoadSteps);
@@ -130,9 +130,9 @@ test('migração física é persistida antes do backup e sobrevive à reabertura
   const storage = new app.Storage.AppStorage();
   const state = await storage.init();
   assert.equal(storage.writeBlocked, false);
-  assert.equal(JSON.parse(app.store.get(app.Storage.FALLBACK_KEY)).schemaVersion, 13);
+  assert.equal(JSON.parse(app.store.get(app.Storage.FALLBACK_KEY)).schemaVersion, 14);
   await storage.automaticBackup(state, true);
-  assert.equal((await storage.listBackups())[0].state.schemaVersion, 13);
+  assert.equal((await storage.listBackups())[0].state.schemaVersion, 14);
   assert.ok(app.store.get(app.Storage.FALLBACK_RECOVERY_KEY).includes('schemaVersion'), 'raw recovery source is present');
   const reload = new app.Storage.AppStorage();
   const reopened = await reload.init();
@@ -149,7 +149,7 @@ for (const schema of [11, 12]) {
     const decrypted = await app.Core.decryptBackup(document, password);
     assert.deepEqual(plain(decrypted), fixture);
     const migrated = app.Core.migratePayload(decrypted);
-    assert.equal(migrated.schemaVersion, 13);
+    assert.equal(migrated.schemaVersion, 14);
     allSessions(fixture.state).forEach((oldSession, index) => compareLegacySession(oldSession, allSessions(migrated)[index]));
     const tampered = app.clone(document);
     tampered.schemaVersion = schema === 11 ? 12 : 11;
@@ -173,11 +173,11 @@ test('backups automáticos e snapshots antigos são listados e restaurados sem e
   assert.equal((await storage.listBackups())[0].state.schemaVersion, 12);
   assert.equal((await storage.latestSnapshot()).state.schemaVersion, 12);
   state = await storage.restoreLatestSnapshot(state);
-  assert.equal(state.schemaVersion, 13);
+  assert.equal(state.schemaVersion, 14);
   assert.deepEqual(JSON.parse(app.store.get(SNAPSHOT_KEY)), oldSnapshot);
   allSessions(fixture).forEach((oldSession, index) => compareLegacySession(oldSession, allSessions(state)[index]));
   state = await storage.restoreBackup('old-backup', state);
-  assert.equal(state.schemaVersion, 13);
+  assert.equal(state.schemaVersion, 14);
   assert.deepEqual(JSON.parse(app.store.get(BACKUPS_KEY))[0], oldBackup);
   await storage.automaticBackup(state, true);
   assert.ok((await storage.listBackups()).some(item => item.id === 'old-backup'));
@@ -530,10 +530,10 @@ for (const committed of [false, true]) {
     const storage = new app.Storage.AppStorage();
     const state = await storage.init();
     assert.equal(storage.writeBlocked, false, storage.lastError);
-    assert.equal(state.schemaVersion, 13);
+    assert.equal(state.schemaVersion, 14);
     assert.equal(state.settings.largeText, true);
     assert.equal(app.store.has(app.Storage.FALLBACK_STAGING_KEY), false);
     allSessions(next).forEach((old, index) => compareLegacySession(old, allSessions(state)[index]));
-    assert.equal(JSON.parse(app.store.get(app.Storage.FALLBACK_KEY)).schemaVersion, 13);
+    assert.equal(JSON.parse(app.store.get(app.Storage.FALLBACK_KEY)).schemaVersion, 14);
   });
 }

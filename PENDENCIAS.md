@@ -1,5 +1,10 @@
 # Pendências reais
 
+## 3.9.0
+
+- Caminhada opcional aos domingos e companhia da Luna no histórico. Migração 13 para 14.
+- Validação local: testes unitários, Chrome e offline aprovados. iPhone, instalação nativa e leitor de tela real pendentes.
+
 ## 3.8.1
 
 - Recordes por exercício, variação, máquina e lado com data e selo de carga e volume

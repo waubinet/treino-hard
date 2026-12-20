@@ -734,7 +734,7 @@
       children.push(element('article', {className: 'card rest-day-card'}, [
         element('div', {className: 'card-title'}, [
           element('div', {className: 'today-kicker', text: 'Domingo'}),
-          element('h3', {className: 'cname', text: 'Descanso completo'}),
+          element('h3', {className: 'cname', text: 'Descanso · caminhada opcional'}),
           element('p', {className: 'cdetail', text: 'Hoje não há musculação nem meta obrigatória de caminhada.'})
         ]),
         next ? element('p', {className: 'fine-print', text: `Próxima sessão pendente: ${Core.sessionWorkout(next).label}, planejada para ${formatDate(next.plannedDate)}.`}) : null
@@ -1518,6 +1518,8 @@
     const sessionOptions = state.sessions.slice().sort((a, b) => b.plannedDate.localeCompare(a.plannedDate)).slice(0, 30);
     const form = element('form', {className: 'section-card', dataset: {form: 'cardio'}}, [
       element('h3', {text: 'Registrar caminhada'}),
+      element('p',{className:'fine-print',text:'Domingo · descanso ativo opcional. Sem meta e sem falta se não caminhar.'}),
+      element('label',{className:'check-field'},[element('input',{attrs:{type:'checkbox',name:'withLuna'}}),element('span',{text:'Com a Luna'})]),
       element('p', {text: 'Caminhada leve no fim do dia, sem corrida e sem meta obrigatória de alta intensidade.'}),
       element('div', {className: 'field-grid is-three'}, [
         field('Data', element('input', {className: 'input', attrs: {type: 'date', name: 'date', required: true}, props: {value: today}})),
@@ -1541,6 +1543,7 @@
       element('div', {className: 'button-row'}, [element('button', {className: 'primary-button', text: 'Salvar caminhada', attrs: {type: 'submit'}})])
     ]);
     const history = recentTimeline(state.cardio, item => element('article', {className: 'timeline-item'}, [
+      item.withLuna ? element('small',{text:'Com a Luna'}) : null,
       element('strong', {text: `${formatDate(item.date)} · ${item.durationMinutes || 0} min${item.distanceKm ? ` · ${item.distanceKm} km` : ''}`}),
       element('span', {text: `${item.startTime || 'horário não registrado'} · esforço ${item.effort || 'não informado'}/10 · ${item.discomfort || 'sem desconforto informado'}`})
     ]), 'Nenhuma caminhada registrada.');
@@ -3501,6 +3504,7 @@
   async function saveCardio(formData, form) {
     const raw = {
       id: Core.uid('cardio'),
+      withLuna: formData.has('withLuna') && !String(formData.get('status')).startsWith('not_'),
       date: formData.get('date'),
       startTime: formData.get('startTime'),
       durationMinutes: formData.get('durationMinutes'),

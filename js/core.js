@@ -6,8 +6,8 @@
   const APP_ID = 'treino-hard-fofo';
   // Versão do aplicativo: muda a cada publicação funcional.
   // O esquema persistido só muda quando o formato gravado realmente muda.
-  const APP_VERSION = '3.8.1';
-  const SCHEMA_VERSION = 13;
+  const APP_VERSION = '3.9.0';
+  const SCHEMA_VERSION = 14;
   const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
   const MAX_SESSIONS = 5000;
   const MAX_SERIES_PER_EXERCISE = 64;
@@ -592,7 +592,8 @@
     value.cardio.forEach((item, index) => {
       const label = `caminhada ${index + 1}`;
       requireRecord(item, label);
-      knownKeys(item, ['id', 'date', 'startTime', 'durationMinutes', 'distanceKm', 'pace', 'effort', 'status', 'discomfort', 'legDayFlags', 'note', 'relatedSessionId', 'savedAt'], label);
+      knownKeys(item, ['id', 'date', 'startTime', 'durationMinutes', 'distanceKm', 'pace', 'effort', 'status', 'discomfort', 'legDayFlags', 'note', 'relatedSessionId', 'savedAt'].concat(value.schemaVersion >= 14 ? ['withLuna'] : []), label);
+      if (hasOwn(item,'withLuna')) requireBoolean(item,'withLuna',label);
       requireId(item, 'id', label, true);
       requireDate(item, 'date', label, true);
       if (hasOwn(item, 'startTime') && item.startTime !== '' && (typeof item.startTime !== 'string' || !/^\d{2}:\d{2}$/.test(item.startTime))) fail(`${label}.startTime em formato inválido`);
@@ -890,12 +891,13 @@
   }
 
   function normalizeCardio(raw, index) {
-    const value = isRecord(raw) ? raw : {};
+    const value = isRecord(raw) ? {...raw,legDayFlags:raw.legDayFlags || {}} : {};
     const date = validDate(value.date);
     if (!date) return null;
     const statuses = new Set(['normal', 'shorter', 'interrupted', 'not_recovery', 'not_pain', 'not_unplanned']);
     return {
       id: cleanId(value.id, `cardio-${index + 1}`),
+      ...(value.withLuna === true ? {withLuna:true} : {}),
       date,
       startTime: /^\d{2}:\d{2}$/.test(String(value.startTime || '')) ? value.startTime : '',
       durationMinutes: Math.max(0, Math.min(1440, Number(value.durationMinutes) || 0)),
@@ -1295,7 +1297,14 @@
     migrated.schemaVersion = 13;
     migrated.settings.sideTracking = {enabled: true, affectedSide: 'right'};
     migrated.migrationLog.push({at: new Date().toISOString(), from: 12, to: 13, summary: 'Ficha e modo de execução preservados por sessão; acompanhamento e feedback independentes por lado adicionados sem dividir registros antigos.'});
-    const normalized = normalizeState(migrated);
+    return migrate13To14(migrated);
+  }
+
+  function migrate13To14(source) {
+    const value = deepClone(source);
+    value.schemaVersion = 14;
+    value.migrationLog.push({at:new Date().toISOString(),from:13,to:14,summary:'Caminhadas anteriores sem indicação de companhia da Luna.'});
+    const normalized = normalizeState(value);
     assertCurrentStateStructure(normalized);
     return normalized;
   }
@@ -1308,7 +1317,8 @@
     if (!Number.isInteger(version) || version < 1) throw new Error('O documento declara um esquema inválido; nada foi migrado.');
     if (version > SCHEMA_VERSION) throw new Error('O backup foi criado por uma versão mais nova do aplicativo.');
     if (version < 10 && (Object.prototype.hasOwnProperty.call(payload, 'sessions') || Object.prototype.hasOwnProperty.call(payload, 'state'))) throw new Error('O formato de sessões não corresponde ao esquema declarado; nada foi migrado.');
-    if (version === 13) return normalizeState(validateNewStateEnvelope(payload));
+    if (version === 14) return normalizeState(validateNewStateEnvelope(payload));
+    if (version === 13) return migrate13To14(validateNewStateEnvelope(payload));
     if (version === 12) return migrate12To13(validateNewStateEnvelope(payload));
     if (version === 11) return migrate12To13(migrate11To12(validateNewStateEnvelope(payload)));
     if (version === 10 && (isRecord(payload.state) || Array.isArray(payload.sessions))) {
