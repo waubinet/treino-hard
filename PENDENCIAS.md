@@ -1,5 +1,10 @@
 # Pendências reais
 
+## 3.10.1
+
+- Lembrete local após mais de 14 dias com novos registros em Hoje e Ajustes. Exportação JSON apenas por ação manual.
+- Validação local: testes unitários, Chrome e offline aprovados. iPhone, instalação nativa e leitor de tela real pendentes.
+
 ## 3.10.0
 
 - Importação local CSV e JSON em Caminhada. Esquema 15, horários únicos por minuto e FC média. Validado com arquivos sintéticos de cinco campos.

@@ -6,7 +6,7 @@
   const APP_ID = 'treino-hard-fofo';
   // Versão do aplicativo: muda a cada publicação funcional.
   // O esquema persistido só muda quando o formato gravado realmente muda.
-  const APP_VERSION = '3.10.0';
+  const APP_VERSION = '3.10.1';
   const SCHEMA_VERSION = 15;
   const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
   const MAX_SESSIONS = 5000;
@@ -1794,6 +1794,12 @@
     return `"${text.replace(/"/g, '""')}"`;
   }
 
+  function backupDue(state,at,now=Date.now()) {
+    if (!(at>0) || now-at <= 14*86400000) return false;
+    return state.sessions.concat(state.archives.flatMap(a=>a.sessions)).some(s=>s.status!=='planned' && Date.parse(s.updatedAt)>at) ||
+      [state.cardio,state.homeRoutines,state.measurements].some(list=>list.some(r=>Date.parse(r.savedAt)>at));
+  }
+
   function buildBackup(state) {
     assertCurrentStateStructure(state);
     const normalized = normalizeState(state);
@@ -1997,6 +2003,7 @@
     MAX_SERIES_PER_EXERCISE,
     MAX_EQUIPMENT_LOAD_STEPS,
     STATE_LIMITS,
+    backupDue,
     parseActivities,
     SESSION_STATUSES,
     SET_STATUSES,

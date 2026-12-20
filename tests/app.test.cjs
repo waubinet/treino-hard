@@ -229,6 +229,16 @@ test('Importação JSON valida datas e FC, preserva treino no backup',()=>{
   assert.throws(()=>Core.parseActivities(JSON.stringify([{...row,date:'2026-02-30T10:30'}])));
 });
 
+test('Lembrete só após 14 dias e com registros novos',()=>{
+  const {Core}=boot();
+  const data=Core.defaultState(), at=Date.now(), limit=at+14*86400000;
+  assert.equal(Core.backupDue(data,at,limit+1),false);
+  data.cardio.push({savedAt:new Date(at+1).toISOString()});
+  assert.equal(Core.backupDue(data,at,limit),false);
+  assert.equal(Core.backupDue(data,at,limit+1),true);
+  assert.equal(Core.backupDue(data,0,limit+1),false);
+});
+
 test('catálogo contém seis treinos com os volumes declarados', () => {
   const app = boot();
   const summary = plain(app.Data.WORKOUTS.map(workout => ({

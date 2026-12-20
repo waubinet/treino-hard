@@ -722,6 +722,24 @@
     return session.exercises.find(exercise => exercise.prescriptionSnapshot && exercise.prescriptionSnapshot.min) || null;
   }
 
+  const exportKey = 'treino-hard:export:v1';
+  function rememberExport(at) {
+    try {
+      global.localStorage.setItem(exportKey, String(at));
+      document.querySelectorAll('.backup-reminder').forEach(node=>node.remove());
+    } catch { showNotice('Não foi possível atualizar o lembrete neste navegador.', 'warning'); }
+  }
+
+  function backupReminder() {
+    let at;
+    try { at = Number(global.localStorage.getItem(exportKey)); } catch { return null; }
+    if (!Core.backupDue(state,at)) return null;
+    return element('aside',{className:'info-box backup-reminder'},[
+      element('p',{text:'Há registros novos e faz mais de 14 dias desde a última exportação.'}),
+      button('Exportar backup agora','export-json','secondary-button')
+    ]);
+  }
+
   function renderTodayPanel() {
     const now = new Date();
     const today = Core.localDateKey(now);
@@ -729,6 +747,8 @@
     const session = sessionForToday();
     const next = nextSessionAfter(session);
     const children = [];
+    const reminder = backupReminder();
+    if (reminder) children.push(reminder);
 
     if (sunday) {
       children.push(element('article', {className: 'card rest-day-card'}, [
@@ -2231,6 +2251,7 @@
   function renderSettingsPanel() {
     return panelShell('settings', 'Ajustes', 'Preferências, modo de agenda, backups e privacidade.', [
       renderAboutCard(),
+      backupReminder(),
       element('section', {className: 'section-card'}, [
         element('h3', {text: 'Acompanhamento entre lados'}),
         element('p', {text: 'Registre cada lado quando a variação for unilateral. O lado escolhido aparece primeiro; cargas e progressões continuam independentes.'}),
@@ -3730,6 +3751,7 @@
     if (!serializedBackupFits(text)) return;
     downloadText(text, `treino-hard-backup-${fileDateStamp()}.json`, 'application/json');
     lastBackupState = 'JSON exportado agora';
+    rememberExport(Date.now());
     announce('Backup JSON exportado.');
     if (currentTab === 'today') renderActivePanel();
   }
@@ -3826,6 +3848,7 @@
     confirmInput.value = '';
     if (!matches) { showNotice('As senhas não coincidem. Nada foi exportado.', 'warning'); return; }
     try {
+      const exportTime = Date.now();
       const plainText = JSON.stringify(Core.buildBackup(state));
       if (!serializedBackupFits(plainText)) return;
       const encrypted = await Core.encryptBackup(state, password);
@@ -3834,6 +3857,7 @@
       downloadText(text, `treino-hard-backup-cifrado-${fileDateStamp()}.json`, 'application/json');
       closeModal();
       lastBackupState = 'Backup criptografado exportado agora';
+      rememberExport(exportTime);
       announce('Backup criptografado exportado. Guarde a senha: ela não é salva.');
     } catch (error) {
       showNotice(`Não foi possível criptografar o backup: ${error.message || error}. Nada foi exportado.`, 'error');

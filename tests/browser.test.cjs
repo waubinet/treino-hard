@@ -71,6 +71,24 @@ test('Atividades locais: lote inválido, repetição e treino sem crédito de ca
   assert.deepEqual(errors,[]);
 });
 
+test('Lembrete depende de registros novos e só baixa por clique', async t => {
+  const {page,errors} = await openApp(t,{fixedTime:SEGUNDA_FIXA});
+  await page.evaluate(()=>localStorage.setItem('treino-hard:export:v1',String(Date.now()-15*86400000)));
+  await reloadApp(page);
+  assert.equal(await page.locator('.backup-reminder').count(),0);
+  const data = await readStoredDocument(page);
+  data.cardio = await page.evaluate(()=>[THFCore.normalizeCardio({date:'2026-08-10',durationMinutes:20,savedAt:new Date().toISOString()},0)]);
+  await writeStoredDocument(page,data);
+  await reloadApp(page);
+  await openTab(page,'Hoje');
+  const download=page.waitForEvent('download');
+  await page.getByRole('button',{name:'Exportar backup agora'}).click();
+  await download;
+  await reloadApp(page);
+  assert.equal(await page.locator('.backup-reminder').count(),0);
+  assert.deepEqual(errors,[]);
+});
+
 test('Domingo livre com a Luna persiste', async t => {
   const {page,errors} = await openApp(t,{fixedTime:SEGUNDA_FIXA});
   await page.getByRole('button',{name:'+ Registrar caminhada',exact:true}).click();
