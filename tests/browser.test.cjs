@@ -51,6 +51,26 @@ function registerBrowserCleanup(t, browser, server) {
 // Segunda-feira usada nos cenários que dependem de existir treino no dia.
 const SEGUNDA_FIXA = new Date(2026, 7, 10, 8, 0, 0);
 
+test('Atividades locais: lote inválido, repetição e treino sem crédito de caminhada', async t => {
+  const {page,errors} = await openApp(t,{fixedTime:SEGUNDA_FIXA});
+  await page.getByRole('button',{name:'+ Registrar caminhada',exact:true}).click();
+  const file = page.locator('[data-action=activities]');
+  const send = text=>file.setInputFiles({name:'atividades.csv',mimeType:'text/csv',buffer:Buffer.from(text)});
+  const csv='data;tipo;duração;distância;FC média\n2026-08-10T17:00;caminhada;22;2;104\n2026-08-10T18:00;treino;40;0;122';
+  await send(csv+'\nlinha incorreta');
+  await page.getByText(/Formato inválido\. Use data/).first().waitFor();
+  assert.equal((await readStoredDocument(page)).cardio.length,0);
+  await send(csv);
+  await page.getByText(/Importado · Treino/).first().waitFor();
+  await send(csv);
+  await page.getByText(/Horários já registrados/).first().waitFor();
+  await reloadApp(page);
+  assert.equal((await readStoredDocument(page)).cardio.length,2);
+  await openTab(page,'Evolução');
+  assert.match(await page.locator('#fordo').innerText(),/22 min/);
+  assert.deepEqual(errors,[]);
+});
+
 test('Domingo livre com a Luna persiste', async t => {
   const {page,errors} = await openApp(t,{fixedTime:SEGUNDA_FIXA});
   await page.getByRole('button',{name:'+ Registrar caminhada',exact:true}).click();
@@ -1422,7 +1442,7 @@ test('exportação JSON, reimportação, snapshot e CSV de 27 colunas pela inter
   assert.match(json.filename, /^treino-hard-backup-\d{8}\.json$/);
   const backup = JSON.parse(json.text);
   assert.equal(backup.app, 'treino-hard-fofo');
-  assert.equal(backup.schemaVersion, 14);
+  assert.equal(backup.schemaVersion, 15);
   assert.equal(backup.format, 'treino-hard-backup');
   assert.equal(backup.state.sessions.length, before.sessions.length);
   assert.equal(backup.state.cardio.length, 1);
@@ -1457,7 +1477,7 @@ test('exportação JSON, reimportação, snapshot e CSV de 27 colunas pela inter
   await page.locator('#app-modal').waitFor({state: 'visible'});
   const previewText = await page.locator('#app-modal').innerText();
   assert.match(previewText, /Prévia da importação/);
-  assert.match(previewText, /Versão de origem\s*14/);
+  assert.match(previewText, /Versão de origem\s*15/);
   assert.match(previewText, new RegExp(`Sessões novas\\s*${before.sessions.length}`));
   assert.match(previewText, /Medições\s*1/);
   assert.equal((await readStoredDocument(page)).cardio.length, 2, 'a prévia não pode alterar nada');
@@ -1629,7 +1649,7 @@ test('importações hostis e malformadas são recusadas sem tocar no documento',
   const directory = scratchDir(t);
   await seedSampleData(page);
   const before = await readStoredDocument(page);
-  const envelope = {app: 'treino-hard-fofo', schemaVersion: 14, format: 'treino-hard-backup', exportedAt: new Date().toISOString(), state: before};
+  const envelope = {app: 'treino-hard-fofo', schemaVersion: 15, format: 'treino-hard-backup', exportedAt: new Date().toISOString(), state: before};
 
   const withState = extra => JSON.stringify(Object.assign({}, envelope, {state: Object.assign({}, before, extra)}));
   let deep = {value: 1};
@@ -1645,10 +1665,10 @@ test('importações hostis e malformadas são recusadas sem tocar no documento',
     ['array em vez de objeto', writeScratchFile(directory, 'array.json', '[1,2,3]'), /objeto JSON/i],
     ['chave __proto__', writeScratchFile(directory, 'proto.json', '{"app":"treino-hard-fofo","schemaVersion":13,"state":{"__proto__":{"poluido":true}}}'), /propriedades proibidas|profundidade/i],
     ['chave constructor', writeScratchFile(directory, 'ctor.json', '{"app":"treino-hard-fofo","schemaVersion":13,"state":{"sessions":[{"constructor":{"x":1}}]}}'), /propriedades proibidas|profundidade/i],
-    ['profundidade excessiva', writeScratchFile(directory, 'fundo.json', JSON.stringify({app: 'treino-hard-fofo', schemaVersion: 14, state: deep})), /propriedades proibidas|profundidade/i],
+    ['profundidade excessiva', writeScratchFile(directory, 'fundo.json', JSON.stringify({app: 'treino-hard-fofo', schemaVersion: 15, state: deep})), /propriedades proibidas|profundidade/i],
     ['campo inesperado no estado', writeScratchFile(directory, 'extra.json', withState({campoDesconhecido: 1})), /Campos inesperados/i],
     ['texto acima do limite', longFile, /texto inválido|acima do limite/i],
-    ['esquema futuro', writeScratchFile(directory, 'futuro.json', JSON.stringify(Object.assign({}, envelope, {schemaVersion: 15}))), /versão mais nova/i],
+    ['esquema futuro', writeScratchFile(directory, 'futuro.json', JSON.stringify(Object.assign({}, envelope, {schemaVersion: 16}))), /versão mais nova/i],
     ['outro aplicativo', writeScratchFile(directory, 'outro.json', JSON.stringify(Object.assign({}, envelope, {app: 'outro-app'}))), /não pertence ao Treino Hard/i]
   ];
 
@@ -1710,7 +1730,7 @@ test('cópias automáticas e recuperação bruta podem ser listadas, restauradas
 
   // Uma importação registra material bruto recuperável.
   const source = writeScratchFile(directory, 'origem.json', JSON.stringify({
-    app: 'treino-hard-fofo', schemaVersion: 14, format: 'treino-hard-backup', state: await readStoredDocument(page)
+    app: 'treino-hard-fofo', schemaVersion: 15, format: 'treino-hard-backup', state: await readStoredDocument(page)
   }));
   await openTab(page, 'Ajustes');
   await page.locator('#import-file').setInputFiles(source);
@@ -3025,7 +3045,7 @@ test('quem tem a 2.2 instalada recebe a 3.x e mantém o histórico legado', {tim
 
   // 4. O histórico do esquema 9 vira ciclo legado, sem virar treino atual.
   const documento = await readStoredDocument(nova);
-  assert.equal(documento.schemaVersion, 14);
+  assert.equal(documento.schemaVersion, 15);
   assert.equal(documento.legacyCycles.length >= 1, true, 'o ciclo ABC precisa ser preservado');
   const registros = documento.legacyCycles.flatMap(cycle => cycle.records);
   assert.equal(registros.length >= 2, true);
@@ -3324,7 +3344,7 @@ test('atualização física 12 para 13 preserva registros reais, recuperação e
   await page.clock.setFixedTime(new Date(2026, 7, 31, 8));
   await reloadApp(page);
   const migrated = await readStoredDocument(page);
-  assert.equal(migrated.schemaVersion, 14);
+  assert.equal(migrated.schemaVersion, 15);
   assert.ok(migrated.revision > old.revision);
   const all = state => [...state.sessions, ...state.archives.flatMap(item => item.sessions)];
   for (const source of all(old)) {
@@ -3360,7 +3380,7 @@ test('atualização física 12 para 13 preserva registros reais, recuperação e
   const backups = await readStoredRows(page, 'automaticBackups');
   const backup = backups.find(item => item.id === 'auto-2026-08-31');
   assert.ok(backup, 'o backup diário deve existir depois da confirmação física');
-  assert.equal(backup.state.schemaVersion, 14);
+  assert.equal(backup.state.schemaVersion, 15);
   assert.deepEqual(backup.state.sessions.find(item => item.id === 'fixture-session-legs-partial'), migrated.sessions.find(item => item.id === 'fixture-session-legs-partial'));
   await reloadApp(page);
   await reloadApp(page);
@@ -3390,7 +3410,7 @@ test('atualização física 11 para 13 confirma a migração antes do backup ini
   assert.equal(await page.locator('#save-state').innerText(), 'Salvo neste aparelho');
   assert.doesNotMatch(await page.locator('#app-notice').innerText().catch(() => ''), /esquema atual|falha na inicialização/i);
   const migrated = await readStoredDocument(page);
-  assert.equal(migrated.schemaVersion, 14);
+  assert.equal(migrated.schemaVersion, 15);
   assert.ok(migrated.revision > oldState.revision, 'a migração precisa ser confirmada no documento físico');
   assert.equal(migrated.sessions.length, oldState.sessions.length, 'as sessões existentes precisam ser preservadas');
   assert.deepEqual(errors, []);
@@ -3886,7 +3906,7 @@ test('degrau personalizado persiste por aparelho e o volume muscular usa apenas 
   await degrau.fill('7.5');
   await degrau.blur();
   const documentoComDegrau = await waitForStoredRevision(page, documentoComMaquina.revision);
-  assert.equal(documentoComDegrau.schemaVersion, 14);
+  assert.equal(documentoComDegrau.schemaVersion, 15);
   assert.deepEqual(documentoComDegrau.settings.equipmentLoadSteps.map(item => ({
     machineId: item.machineId,
     step: item.step

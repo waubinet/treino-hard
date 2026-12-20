@@ -215,6 +215,20 @@ test('Migração 13 mantém caminhadas e ida e volta com Luna',()=>{
   assert.equal(Core.migratePayload(Core.buildBackup(migrated)).cardio[0].withLuna,true);
 });
 
+test('Importação JSON valida datas e FC, preserva treino no backup',()=>{
+  const {Core}=boot();
+  const state=Core.defaultState();
+  state.schemaVersion=14;
+  const data=Core.migratePayload(state);
+  const row={date:'2026-08-09T10:30',type:'workout',duration:25,distance:0,averageHR:112};
+  const entry=Core.parseActivities(JSON.stringify([row]))[0];
+  assert.equal(entry.walk,false);
+  data.cardio=[Core.normalizeCardio(Core.deepClone({...entry,importedType:'workout'}),0)];
+  assert.equal(Core.migratePayload(Core.buildBackup(data)).cardio[0].averageHR,112);
+  assert.throws(()=>Core.parseActivities(JSON.stringify([row,{...row,averageHR:-1}])));
+  assert.throws(()=>Core.parseActivities(JSON.stringify([{...row,date:'2026-02-30T10:30'}])));
+});
+
 test('catálogo contém seis treinos com os volumes declarados', () => {
   const app = boot();
   const summary = plain(app.Data.WORKOUTS.map(workout => ({
@@ -870,11 +884,11 @@ test('primário de esquema anterior só é migrado depois de recuperação durá
   storage.mode = 'localstorage';
 
   const migrated = await storage.readDocument();
-  assert.equal(migrated.schemaVersion, 14);
+  assert.equal(migrated.schemaVersion, 15);
   assert.equal(storedRecoveryItems(app).some(recovery => recovery.raw === raw), true);
   const saved = await storage.writeDocument(migrated, migrated.revision, {});
-  assert.equal(saved.schemaVersion, 14);
-  assert.equal(JSON.parse(app.store.get(app.Storage.FALLBACK_KEY)).schemaVersion, 14);
+  assert.equal(saved.schemaVersion, 15);
+  assert.equal(JSON.parse(app.store.get(app.Storage.FALLBACK_KEY)).schemaVersion, 15);
 
   const blockedApp = boot(
     {treinohard_document_v11: raw},
@@ -895,8 +909,8 @@ test('inicialização confirma a migração física 11 para 13 antes da cópia a
 
   const initialized = await storage.init();
   const persisted = JSON.parse(app.store.get(app.Storage.FALLBACK_KEY));
-  assert.equal(initialized.schemaVersion, 14);
-  assert.equal(persisted.schemaVersion, 14, 'a migração não pode ficar apenas na memória');
+  assert.equal(initialized.schemaVersion, 15);
+  assert.equal(persisted.schemaVersion, 15, 'a migração não pode ficar apenas na memória');
   assert.equal(persisted.revision, oldState.revision + 1);
   assert.equal(persisted.sessions.length, oldState.sessions.length);
   assert.equal(storedRecoveryItems(app).some(recovery => recovery.raw === raw), true);
@@ -1024,7 +1038,7 @@ test('ciclo legado e cópias locais corrompidos são recusados antes de substitu
 test('envelope atual não pode esconder estado interno de outro app ou esquema', () => {
   const app = boot();
   const state = plain(app.Core.defaultState('2026-08-08T12:00:00.000Z'));
-  const envelope = {app: app.Core.APP_ID, schemaVersion: 14, format: 'treino-hard-backup', state};
+  const envelope = {app: app.Core.APP_ID, schemaVersion: 15, format: 'treino-hard-backup', state};
   for (const mutation of [
     value => { value.state.app = 'outro-app'; },
     value => { value.state.schemaVersion = 99; }
@@ -1141,7 +1155,7 @@ test('inicialização migra cópias automáticas antigas sem apagar a fonte', as
   const converted = JSON.parse(app.store.get('treinohard_auto_backups_v11'));
   assert.equal(converted.length, 1);
   assert.equal(converted[0].legacy, true);
-  assert.equal(converted[0].state.schemaVersion, 14);
+  assert.equal(converted[0].state.schemaVersion, 15);
   assert.ok(app.store.get('treinohard_recovery_v11'));
 });
 
@@ -1160,7 +1174,7 @@ test('migrações 10 para 11, 11 para 12 e 12 para 13 produzem estado normalizad
   assert.equal(result.direct.schemaVersion, 11, 'a etapa isolada 10→11 permanece inspecionável');
   ['wrapped', 'complete'].forEach(key => {
     const state = result[key];
-    assert.equal(state.schemaVersion, 14, key);
+    assert.equal(state.schemaVersion, 15, key);
     assert.equal(state.app, app.Core.APP_ID, key);
     assert.equal(Array.isArray(state.progressionDecisions), true, key);
     assert.equal(Array.isArray(state.quarantine), true, key);
@@ -1838,9 +1852,9 @@ test('conformidade: bracing é orientação e vacuum fica fora do volume da musc
 test('conformidade: versão do app e esquema de dados são independentes', () => {
   const app = boot();
   assert.match(app.Core.APP_VERSION, /^\d+\.\d+\.\d+$/);
-  assert.equal(app.Core.SCHEMA_VERSION, 14);
+  assert.equal(app.Core.SCHEMA_VERSION, 15);
   const backup = app.Core.buildBackup(app.Core.defaultState());
-  assert.equal(backup.schemaVersion, 14);
+  assert.equal(backup.schemaVersion, 15);
   assert.equal(Object.prototype.hasOwnProperty.call(backup, 'appVersion'), false, 'a versão do app não entra no formato persistido');
 });
 
@@ -2193,7 +2207,7 @@ test('degrau de carga cai sempre num valor que o aparelho tem', () => {
 test('esquema 13 migra o 11 através do 12 e preserva degraus válidos por aparelho', () => {
   const app = boot();
   const migrated = app.Core.migratePayload(cloneIntoContext(app, readLegacyBackup(11)));
-  assert.equal(migrated.schemaVersion, 14);
+  assert.equal(migrated.schemaVersion, 15);
   assert.deepEqual(plain(migrated.settings.equipmentLoadSteps), []);
   assert.equal(migrated.migrationLog.some(item => item.from === 11 && item.to === 12), true);
 

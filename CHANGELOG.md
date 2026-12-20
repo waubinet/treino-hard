@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.10.0
+
+- Importação local CSV e JSON em Caminhada. Esquema 15, horários únicos por minuto e FC média. Validado com arquivos sintéticos de cinco campos.
+- Validação local: testes unitários, Chrome e offline aprovados. iPhone, instalação nativa e leitor de tela real pendentes.
+
 ## 3.9.0
 
 - Caminhada opcional aos domingos e companhia da Luna no histórico. Migração 13 para 14.

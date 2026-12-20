@@ -803,7 +803,7 @@
     }
 
     // Caminhada: registro rápido, sem sair da tela.
-    const ultimaCaminhada = state.cardio.slice().sort((a, b) => b.date.localeCompare(a.date))[0] || null;
+    const ultimaCaminhada = state.cardio.filter(c=>c.importedType!=='workout').sort((a, b) => b.date.localeCompare(a.date))[0] || null;
     children.push(element('article', {className: 'card k-warm'}, [
       element('div', {className: 'card-title'}, [
         element('div', {className: 'today-kicker', text: 'Caminhada'}),
@@ -1513,6 +1513,31 @@
     return element('div', {className: 'timeline'}, items.slice().reverse().slice(0, 20).map(renderer));
   }
 
+  async function importActivities(file) {
+    if (!file || storage.writeBlocked) return;
+    try {
+      if (file.size > Core.MAX_IMPORT_BYTES || !/\.(json|csv)$/i.test(file.name)) throw Error('Use CSV ou JSON dentro do limite de importação.');
+      const rows = Core.parseActivities(await file.text());
+      const occupied = new Set(state.cardio.map(c=>c.date+' '+c.startTime));
+      for (const s of allSessions()) if (s.startedAt) {
+        const start = new Date(s.startedAt);
+        occupied.add(Core.localDateKey(start)+' '+start.toTimeString().slice(0,5));
+      }
+      const added = [];
+      for (const {walk,...row} of rows) {
+        const key = row.date+' '+row.startTime;
+        if (occupied.has(key)) continue;
+        occupied.add(key);
+        added.push(Core.normalizeCardio({...row,id:Core.uid('activity'),importedType:walk?'walk':'workout',savedAt:new Date().toISOString()},added.length));
+      }
+      if (!added.length) { showNotice('Horários já registrados. Nada importado.', 'warning'); return; }
+      const cardio = state.cardio.concat(added);
+      Core.assertCurrentStateStructure({...state,cardio});
+      state.cardio = cardio;
+      await persist('Atividades importadas: '+added.length+' · duplicadas: '+(rows.length-added.length),true);
+    } catch (error) { showNotice(error.message,'error'); }
+  }
+
   function renderCardioPanel() {
     const today = Core.localDateKey();
     const sessionOptions = state.sessions.slice().sort((a, b) => b.plannedDate.localeCompare(a.plannedDate)).slice(0, 30);
@@ -1543,6 +1568,7 @@
       element('div', {className: 'button-row'}, [element('button', {className: 'primary-button', text: 'Salvar caminhada', attrs: {type: 'submit'}})])
     ]);
     const history = recentTimeline(state.cardio, item => element('article', {className: 'timeline-item'}, [
+      item.importedType ? element('small',{text:'Importado · '+(item.importedType==='walk'?'Caminhada':'Treino')+' · FC média '+item.averageHR+' bpm'}) : null,
       item.withLuna ? element('small',{text:'Com a Luna'}) : null,
       element('strong', {text: `${formatDate(item.date)} · ${item.durationMinutes || 0} min${item.distanceKm ? ` · ${item.distanceKm} km` : ''}`}),
       element('span', {text: `${item.startTime || 'horário não registrado'} · esforço ${item.effort || 'não informado'}/10 · ${item.discomfort || 'sem desconforto informado'}`})
@@ -1550,7 +1576,12 @@
     return panelShell('cardio', 'Caminhada', 'Módulo separado da musculação; o domingo não cria meta obrigatória.', [
       element('div', {className: 'info-box'}, [element('p', {text: 'A caminhada leve realizada várias horas depois da musculação tende a ser compatível com a rotina de força e hipertrofia. Ajuste a duração caso prejudique a recuperação ou agrave dor. O app não altera o treino automaticamente.'})]),
       form,
-      element('section', {className: 'card'}, [element('h3', {text: 'Histórico de caminhada'}), history])
+      element('section',{className:'card'},[
+        element('h3',{text:'Amazfit / Apple Saúde'}),
+        element('p',{text:'CSV ou lista JSON com os campos data, tipo, duração, distância, FC média. Ex.: 2026-08-10T18:30;caminhada;30;2.5;110. Tipos: caminhada ou treino. Minutos, km e bpm. Horários repetidos no mesmo minuto serão ignorados. Não altera a ficha.'}),
+        field('Importar atividades',element('input',{className:'input',attrs:{type:'file',accept:'.csv,.json'},dataset:{action:'activities'}}))
+      ]),
+      element('section', {className: 'card'}, [element('h3', {text: 'Histórico de atividades'}), history])
     ]);
   }
 
@@ -1857,7 +1888,7 @@
     const end = localDateFromOffset(monday, 6);
     const inWeek = date => date >= start && date <= end;
     const plan = state.sessions.filter(s => inWeek(s.plannedDate) && !['cancelled', 'rescheduled'].includes(s.status));
-    const walks = state.cardio.filter(c => inWeek(c.date) && !c.status.startsWith('not_'));
+    const walks = state.cardio.filter(c => c.importedType!=='workout' && inWeek(c.date) && !c.status.startsWith('not_'));
     const minutes = walks.reduce((sum, c) => sum + c.durationMinutes, 0);
     const days = new Set(state.homeRoutines.filter(h => inWeek(h.date)).map(h => h.date));
     const weight = state.measurements.filter(m => inWeek(m.date) && m.weight).sort((a,b) => b.date.localeCompare(a.date) || b.savedAt.localeCompare(a.savedAt))[0];
@@ -3053,6 +3084,7 @@
   async function handleChange(event) {
     const target = event.target;
     if (!(target instanceof HTMLInputElement || target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement)) return;
+    if (target.dataset.action==='activities') { const file=target.files[0]; target.value=''; await importActivities(file); return; }
     if (target === dom.importFile) { await previewImportFile(target.files && target.files[0]); return; }
     const measurementForm = target.closest('form[data-form="measurement"]');
     if (measurementForm && !storage.writeBlocked) { captureMeasurementDraft(measurementForm); return; }

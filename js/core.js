@@ -6,8 +6,8 @@
   const APP_ID = 'treino-hard-fofo';
   // Versão do aplicativo: muda a cada publicação funcional.
   // O esquema persistido só muda quando o formato gravado realmente muda.
-  const APP_VERSION = '3.9.0';
-  const SCHEMA_VERSION = 14;
+  const APP_VERSION = '3.10.0';
+  const SCHEMA_VERSION = 15;
   const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
   const MAX_SESSIONS = 5000;
   const MAX_SERIES_PER_EXERCISE = 64;
@@ -592,7 +592,10 @@
     value.cardio.forEach((item, index) => {
       const label = `caminhada ${index + 1}`;
       requireRecord(item, label);
-      knownKeys(item, ['id', 'date', 'startTime', 'durationMinutes', 'distanceKm', 'pace', 'effort', 'status', 'discomfort', 'legDayFlags', 'note', 'relatedSessionId', 'savedAt'].concat(value.schemaVersion >= 14 ? ['withLuna'] : []), label);
+      knownKeys(item, ['id', 'date', 'startTime', 'durationMinutes', 'distanceKm', 'pace', 'effort', 'status', 'discomfort', 'legDayFlags', 'note', 'relatedSessionId', 'savedAt'].concat(value.schemaVersion >= 14 ? ['withLuna'] : [],value.schemaVersion >= 15 ? ['importedType','averageHR'] : []), label);
+      if (hasOwn(item,'importedType') || hasOwn(item,'averageHR')) {
+        if (!['walk','workout'].includes(item.importedType) || !Number.isInteger(item.averageHR) || item.averageHR < 1 || item.averageHR > 300 || !item.startTime) fail(label);
+      }
       if (hasOwn(item,'withLuna')) requireBoolean(item,'withLuna',label);
       requireId(item, 'id', label, true);
       requireDate(item, 'date', label, true);
@@ -890,6 +893,50 @@
     return output;
   }
 
+  function parseActivities(text) {
+    const input = text.trim();
+    const fail = () => { throw new Error('Formato inválido. Use data com hora, tipo, duração em minutos, distância em km e FC média em bpm. Nada importado.'); };
+    let rows;
+    if (input.startsWith('[')) {
+      try { rows = JSON.parse(input); } catch { fail(); }
+    } else {
+      const [header,...lines] = input.split(/\r?\n/);
+      const sep = header.includes(';') ? ';' : ',';
+      const fields = line => line.split(sep).map(s=>s.trim().replace(/^"([^"]*)"$/, '$1'));
+      const names = fields(header);
+      if (names.length !== 5) fail();
+      rows = lines.map(line=>{
+        const values = fields(line);
+        if (values.length !== names.length) fail();
+        return Object.fromEntries(names.map((key,i)=>[key,values[i]]));
+      });
+    }
+    if (!Array.isArray(rows) || !rows.length || rows.length > 5000) fail();
+    const normalize = s=>s.normalize('NFD').replace(/[\u0300-\u036f _]/g,'').toLowerCase();
+    return rows.map(row=>{
+      if (!isRecord(row) || Object.keys(row).length !== 5) fail();
+      const obj = Object.fromEntries(Object.entries(row).map(([key,val])=>[normalize(key),val]));
+      const date = obj.data ?? obj.date ?? obj.starttime;
+      const type = obj.tipo ?? obj.type;
+      if (typeof date !== 'string' || typeof type !== 'string' || !/^\d{4}-\d{2}-\d{2}[T ](?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?$/.test(date) || !validDate(date.slice(0,10))) fail();
+      const when = new Date(date.replace(' ','T'));
+      if (!Number.isFinite(+when)) fail();
+      const kind = normalize(type);
+      const walk = ['walk','walking','caminhada'].includes(kind);
+      if (!walk && !['treino','workout','strength','musculacao','strengthtraining'].includes(kind)) fail();
+      const number = (v,max,min=0,integer=false)=>{
+        if (!['string','number'].includes(typeof v) || !/^\d+(?:[.,]\d{1,2})?$/.test(String(v))) fail();
+        const n = Number(String(v).replace(',','.'));
+        if (n > max || n < min || (integer && !Number.isInteger(n))) fail();
+        return n;
+      };
+      return {date:localDateKey(when),startTime:when.toTimeString().slice(0,5),walk,
+        durationMinutes:number(obj.duracao ?? obj.duration ?? obj.durationminutes,1440,0.01),
+        distanceKm:String(number(obj.distancia ?? obj.distance ?? obj.distancekm,500)),
+        averageHR:number(obj.fcmedia ?? obj.averagehr ?? obj.avgheartrate,300,1,true)};
+    });
+  }
+
   function normalizeCardio(raw, index) {
     const value = isRecord(raw) ? {...raw,legDayFlags:raw.legDayFlags || {}} : {};
     const date = validDate(value.date);
@@ -898,6 +945,7 @@
     return {
       id: cleanId(value.id, `cardio-${index + 1}`),
       ...(value.withLuna === true ? {withLuna:true} : {}),
+      ...(value.importedType ? {importedType:value.importedType,averageHR:value.averageHR} : {}),
       date,
       startTime: /^\d{2}:\d{2}$/.test(String(value.startTime || '')) ? value.startTime : '',
       durationMinutes: Math.max(0, Math.min(1440, Number(value.durationMinutes) || 0)),
@@ -1304,6 +1352,13 @@
     const value = deepClone(source);
     value.schemaVersion = 14;
     value.migrationLog.push({at:new Date().toISOString(),from:13,to:14,summary:'Caminhadas anteriores sem indicação de companhia da Luna.'});
+    return migrate14To15(value);
+  }
+
+  function migrate14To15(value) {
+    value = deepClone(value);
+    value.schemaVersion = 15;
+    value.migrationLog.push({at:new Date().toISOString(),from:14,to:15,summary:'Atividades anteriores continuam sem marca de importação.'});
     const normalized = normalizeState(value);
     assertCurrentStateStructure(normalized);
     return normalized;
@@ -1317,7 +1372,8 @@
     if (!Number.isInteger(version) || version < 1) throw new Error('O documento declara um esquema inválido; nada foi migrado.');
     if (version > SCHEMA_VERSION) throw new Error('O backup foi criado por uma versão mais nova do aplicativo.');
     if (version < 10 && (Object.prototype.hasOwnProperty.call(payload, 'sessions') || Object.prototype.hasOwnProperty.call(payload, 'state'))) throw new Error('O formato de sessões não corresponde ao esquema declarado; nada foi migrado.');
-    if (version === 14) return normalizeState(validateNewStateEnvelope(payload));
+    if (version === 15) return normalizeState(validateNewStateEnvelope(payload));
+    if (version === 14) return migrate14To15(validateNewStateEnvelope(payload));
     if (version === 13) return migrate13To14(validateNewStateEnvelope(payload));
     if (version === 12) return migrate12To13(validateNewStateEnvelope(payload));
     if (version === 11) return migrate12To13(migrate11To12(validateNewStateEnvelope(payload)));
@@ -1941,6 +1997,7 @@
     MAX_SERIES_PER_EXERCISE,
     MAX_EQUIPMENT_LOAD_STEPS,
     STATE_LIMITS,
+    parseActivities,
     SESSION_STATUSES,
     SET_STATUSES,
     VALID_RIR,
