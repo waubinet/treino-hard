@@ -122,6 +122,8 @@ test('Check-in opcional persiste após encerrar parcial e fica somente leitura',
   await page.locator('[data-action=quick-check][data-field=note]').fill('Check teste');
   await page.getByRole('button',{name:'Encerrar como parcial',exact:true}).click();
   await page.locator('#app-modal').getByRole('button',{name:'Encerrar como parcial',exact:true}).click();
+  await page.locator('#app-modal').getByText('Dor ou desconforto no check-in').waitFor();
+  assert.match(await page.locator('#app-modal').innerText(),/Dor ou desconforto no check-in\s+leve/);
   await page.getByText(/Check-in · Energia: alta/).first().waitFor({state:'attached'});
   await reloadApp(page);
   await openTab(page,'Empurrar A');
@@ -167,6 +169,13 @@ test('FORDO: semana local, sem inventar avanço nem contar tentativa não realiz
     return session;
   });
   data.sessions.push(earlier);
+  for (const [index,gain] of [[1,4],[2,3],[3,2]]) {
+    for (const s of [current,earlier]) {
+      Object.assign(s.exercises[index].sets.find(x=>x.type==='work'), {
+        load:String(15+(s===current?gain:0)),reps:'12',status:'completed',completedAt:s.completedAt
+      });
+    }
+  }
   data.cardio = await page.evaluate(()=>['normal','not_pain'].map((status,i)=>THFCore.normalizeCardio({date:'2026-08-10',status,durationMinutes:30,legDayFlags:{}},i)));
   await page.evaluate(d => THFCore.assertCurrentStateStructure(d), data);
   await writeStoredDocument(page,data);
@@ -176,6 +185,7 @@ test('FORDO: semana local, sem inventar avanço nem contar tentativa não realiz
   assert.match(text,/0 de 6 planejados/);
   assert.match(text,/30 min/);
   assert.match(text,/\+5 kg/);
+  assert.deepEqual(await page.locator('#fordo li').evaluateAll(nodes=>nodes.map(n=>n.textContent.split(' · ')[0])),['+5 kg','+4 kg','+3 kg']);
   assert.doesNotMatch(text,/Contexto/);
   const picker = page.locator('select[data-action="evolution-key"]');
   await picker.selectOption(await picker.locator('option[value*="chest_press_machine"]').first().getAttribute("value"));
@@ -816,6 +826,198 @@ test('ciclo de vida da sessão persiste status, horários e séries após recarr
   assert.deepEqual(errors, []);
 });
 
+test('Auditoria semanal: recarregar correção de outra aba invalida desfazer e descanso antigos',async t=>{
+  const {page,context,baseUrl,errors}=await openApp(t,{fixedTime:SEGUNDA_FIXA});
+  await openTab(page,'Empurrar A');
+  const first=p=>p.locator('#exercicio-chest_press_machine .set-row:not(.is-warmup)').first();
+  await first(page).locator('[data-field=reps]').fill('12');
+  await first(page).locator('[data-action=set-complete]').click();
+  const undo=page.locator('.quickrow [data-action=timer-undo]');
+  await undo.waitFor();
+  await openSetMore(first(page));
+  await first(page).getByRole('button',{name:'Iniciar descanso desta série'}).click();
+  const other=await context.newPage();
+  other.on('pageerror',e=>errors.push(e.message));
+  other.on('console',m=>{if(m.type()==='error') errors.push(m.text());});
+  await other.clock.setFixedTime(SEGUNDA_FIXA);
+  await other.goto(baseUrl);
+  await waitAppReady(other);
+  await openTab(other,'Empurrar A');
+  await first(other).locator('[data-field=reps]').fill('14');
+  await first(other).locator('[data-action=set-complete]').click();
+  await first(other).locator('[data-action=set-complete][aria-pressed=true]').waitFor();
+  await page.locator('[data-action=reload-external]').click();
+  await page.locator('#save-state').filter({hasText:'Dados recarregados'}).waitFor();
+  assert.equal(await first(page).locator('[data-field=reps]').inputValue(),'14');
+  assert.equal(await undo.count(),0);
+  assert.equal(await page.locator('#timer-bar').isHidden(),true);
+  assert.deepEqual(errors,[]);
+});
+
+test('Auditoria semanal: cópia por posição, sem compactar lacunas e confirmações', async t=>{
+  const {page,errors}=await openApp(t,{fixedTime:SEGUNDA_FIXA});
+  const data=await readStoredDocument(page);
+  const old=data.sessions[0];
+  const now=data.sessions[3];
+  const stamp='2026-08-10T11:00:00.000Z';
+  Object.assign(old,{status:'partial',actualDate:old.plannedDate,startedAt:stamp,completedAt:stamp});
+  const work=(s,i)=>s.exercises[i].sets.filter(x=>x.type==='work');
+  for(const i of [0,1]){
+    work(old,i).forEach((s,j)=>{
+      if(i===1 && j===1) return;
+      Object.assign(s,{load:String(40+j*5),reps:'12',status:'completed',completedAt:stamp});
+    });
+  }
+  Object.assign(now,{status:'started',startedAt:'2026-08-13T11:00:00.000Z',actualDate:now.plannedDate});
+  Object.assign(work(now,0)[0],{load:'42',reps:'12',status:'completed',completedAt:now.startedAt});
+  await writeStoredDocument(page,data);
+  await reloadApp(page);
+  await openTab(page,'Empurrar B');
+  for(const id of ['chest_press_machine','incline_press_machine']){
+    const loads=page.locator('#exercicio-'+id+' .set-row:not(.is-warmup) [data-field=load]');
+    assert.equal(await loads.nth(1).getAttribute('placeholder'),id==='chest_press_machine'?'45':'kg');
+    assert.equal(await loads.nth(2).getAttribute('placeholder'),'50');
+    const before=await readStoredDocument(page);
+    await page.locator('#exercicio-'+id+' [data-action=copy-previous-loads]').click();
+    await waitForStoredRevision(page,before.revision);
+  }
+  const saved=(await readStoredDocument(page)).sessions[3];
+  assert.deepEqual(work(saved,0).slice(0,3).map(s=>s.load),['42','45','50']);
+  assert.deepEqual(work(saved,1).slice(0,3).map(s=>s.load),['40','','50']);
+  assert.deepEqual(errors,[]);
+});
+
+test('Auditoria semanal: carga ausente não é zero e pendência executada conta na semana real',async t=>{
+  const {page,errors}=await openApp(t,{fixedTime:SEGUNDA_FIXA});
+  const data=await readStoredDocument(page);
+  const previous=await page.evaluate(()=>THFCore.createSession('pull_a','2026-08-04',1,THFCore.defaultState().settings));
+  const stamp='2026-08-10T11:00:00.000Z';
+  Object.assign(previous,{status:'completed',startedAt:stamp,completedAt:stamp,actualDate:'2026-08-10'});
+  for(const log of previous.exercises){
+    log.machineId='Ap. 1';
+    log.completed=true;
+    for(const set of log.sets.filter(s=>s.type==='work')){
+      Object.assign(set,{status:'completed',load:log.side==='left'?'':'30',reps:'12',completedAt:stamp});
+    }
+  }
+  data.sessions.push(previous);
+  await writeStoredDocument(page,data);
+  await reloadApp(page);
+  await openTab(page,'Evolução');
+  const picker=page.locator('[data-action=evolution-key]');
+  await picker.selectOption(await picker.locator('option[value*="unilateral_row_machine"][value$="left"]').first().getAttribute('value'));
+  assert.equal(await page.locator('.side-comparison-card tbody tr').count(),0);
+  assert.match(await page.locator('#panel-evolution').innerText(),/Carga máxima \(kg\): não informado/);
+  assert.match(await page.locator('#fordo').innerText(),/Treinos concluídos: 1/);
+  assert.match(await page.locator('#fordo').innerText(),/0 de 6 planejados/);
+  assert.deepEqual(errors,[]);
+});
+
+test('Auditoria semanal: remarcar rejeita ontem e não duplica em toque duplo', async t=>{
+  const {page,errors}=await openApp(t,{fixedTime:SEGUNDA_FIXA});
+  await openTab(page,'Empurrar A');
+  await page.locator('[data-action=session-reschedule]').click();
+  const date=page.locator('#reschedule-date');
+  const submit=page.locator('[data-action=session-reschedule-confirm]');
+  await date.fill('2026-08-09');
+  await submit.click();
+  await page.locator('#reschedule-error').waitFor({timeout:2000});
+  assert.equal((await readStoredDocument(page)).sessions.length,6);
+  await date.fill('2026-08-12');
+  await submit.evaluate(b=>{ b.click(); b.click(); });
+  await page.locator('#app-modal').waitFor({state:'hidden'});
+  await reloadApp(page);
+  assert.equal((await readStoredDocument(page)).sessions.length,7);
+  assert.deepEqual(errors,[]);
+});
+
+test('Semana móvel: seis fichas consecutivas, lados separados, domingo e retorno na segunda', {timeout:420000}, async t=>{
+  const {page,errors}=await openApp(t,{fixedTime:SEGUNDA_FIXA,viewport:{width:390,height:844}});
+  const names=['Empurrar A','Puxar A','Pernas A','Empurrar B','Puxar B','Pernas B'];
+  const advance=async day=>{
+    await page.clock.setFixedTime(new Date(2026,7,10+day,8));
+    await reloadApp(page);
+    await openTab(page,'Hoje');
+  };
+  for (const [day,name] of names.entries()) {
+    await advance(day);
+    assert.equal(await page.locator('.today-card h3').innerText(),name);
+    await page.locator('.today-card [data-action=open-workout]').click();
+    await page.locator('[data-action=session-start]').click();
+    await waitStatus(page,'Iniciado');
+    await completeMobilityItems(page);
+    const cards=page.locator('#panels article.section-card').filter({has:page.locator('.set-row')});
+    if(day===0 || day===3){
+      const chest=page.locator('#exercicio-chest_press_machine');
+      await abrirDetalhes(chest);
+      const machine=chest.locator('[data-field=machineId]');
+      if(day===0){
+        await machine.fill('Supino 7');
+        const before=await readStoredDocument(page);
+        await machine.blur();
+        await waitForStoredRevision(page,before.revision);
+      } else {
+        assert.equal(await machine.inputValue(),'Supino 7');
+        assert.equal(await chest.locator('[data-action=copy-previous-loads]').count(),1);
+      }
+    }
+    const ids=await cards.evaluateAll(nodes=>nodes.map(n=>n.id));
+    for(const id of ids){
+      const card=page.locator('#'+id);
+      const warmups=card.locator('.set-row.is-warmup');
+      for(let i=0;i<await warmups.count();i++){
+        await warmups.nth(i).locator('[data-field=load]').fill(String(5+i*5));
+        await warmups.nth(i).locator('[data-field=reps]').fill('8');
+      }
+      const chips=card.locator('[data-action=side-pick][aria-pressed]');
+      const sides=await chips.evaluateAll(nodes=>nodes.map(n=>n.dataset.side));
+      if (!sides.length) await fillSideWorkSets(page,card,day<3?25:27.5,id==='exercicio-deadlift_barbell'?7:12,3);
+      for(const side of sides){
+        const chip=chips.and(card.locator('[data-side='+side+']'));
+        if(await chip.getAttribute('aria-pressed')!=='true') await chip.click();
+        await fillSideWorkSets(page,card,side==='right'?20:17.5,12,3);
+      }
+    }
+    await page.locator('[name=check-energy]').nth(1).check();
+    await page.locator('[data-action=session-complete].success-button').click();
+    await fecharResumo(page);
+    await waitStatus(page,'Concluído');
+    const data=await readStoredDocument(page);
+    assert.equal(data.sessions.length,6);
+    const s=data.sessions[day];
+    if(day===5) assert.match(await page.locator('#week-summary').innerText(),/6–8/);
+    assert.equal(s.actualDate,s.plannedDate);
+    assert.equal(s.checkIn.energy,'ok');
+    let total=0;
+    for(const log of s.exercises){
+      if (!log.sets.length) { assert.ok(log.completed); continue; }
+      for(const set of log.sets.filter(x=>x.type==='work')){
+        assert.ok(set.completedAt);
+        assert.equal(set.status,'completed');
+        if(log.side==='right') assert.equal(set.load,'20');
+        if(log.side==='left') assert.equal(set.load,'17.5');
+        total+=log.side==='bilateral'?1:0.5;
+      }
+    }
+    assert.equal(total,[20,16,15,20,16,15][day]);
+    await openTab(page,'Evolução');
+    assert.ok((await page.locator('#fordo').innerText()).includes((day+1)+' de 6 planejados'));
+    t.diagnostic(name+': '+total+' séries equivalentes');
+  }
+  await advance(6);
+  assert.equal(await page.locator('.rest-day-card').count(),1);
+  await openTab(page,'Evolução');
+  assert.match(await page.locator('#fordo').innerText(),/6 de 6 planejados/);
+  assert.equal(await page.locator('#fordo li').count(),0,'sem semana anterior não há ganho semanal calculável');
+  await advance(7);
+  const next=await readStoredDocument(page);
+  assert.equal(next.sessions.filter(s=>s.status==='completed').length,6);
+  assert.equal(next.sessions.filter(s=>s.status==='planned').length,6);
+  await openTab(page,'Evolução');
+  assert.match(await page.locator('#fordo').innerText(),/0 de 6 planejados/);
+  assert.deepEqual(errors,[]);
+});
+
 test('modo sequência não avança, não conclui nem reordena sessões sozinho', {timeout: 240000}, async t => {
   const monday = new Date(2026, 7, 10, 8, 0, 0);
   assert.equal(monday.getDay(), 1, 'a data escolhida precisa ser uma segunda-feira');
@@ -1102,7 +1304,8 @@ test('reabrir sessão não inclui o intervalo em que ela permaneceu fechada', {t
   assert.equal(session.status, 'paused');
   assert.equal(session.durationSeconds, 3600);
   assert.equal(session.pausedAt, new Date(2026, 7, 11, 10, 0, 0).toISOString());
-  assert.equal(Date.parse(session.pausedAt) - Date.parse(session.startedAt), 3600 * 1000, 'a sessão reaberta deve representar apenas a hora já acumulada');
+  assert.equal(session.startedAt,new Date(2026,7,10,8).toISOString(),'reabrir preserva o horário real');
+  assert.equal(Date.parse(session.pausedAt) - Date.parse(session.startedAt) - session.pausedSeconds*1000, 3600 * 1000, 'a sessão reaberta deve representar apenas a hora já acumulada');
 
   before = stored;
   await page.getByRole('button', {name: 'Encerrar como parcial', exact: true}).click();
@@ -1345,6 +1548,14 @@ test('semana, deload, arquivamento e snapshot preservam o ciclo anterior', {time
   // Deload: seis exercícios com no máximo 2 séries, e a remada unilateral
   // materializada nos dois lados (2 + 2 + 2×2 + 2 + 2 + 2 = 14 linhas).
   assert.equal(await page.locator('.set-row:not(.is-warmup)').count(), 12, 'no deload cada exercício cai para no máximo 2 séries e o unilateral mostra um lado');
+  assert.equal(await page.locator('#week-summary .wcell').last().locator('.val').innerText(),'12');
+  assert.match(await page.locator('.session-card').innerText(),/12 séries de trabalho/);
+  await openTab(page,'Pernas B');
+  assert.match(await page.locator('#week-summary').innerText(),/6–8/);
+  assert.match(await page.locator('.session-card').innerText(),/9 séries de trabalho/);
+  await openTab(page,'Empurrar A');
+  assert.match(await page.locator('#week-summary').innerText(),/12–15/);
+  await openTab(page,'Puxar A');
   assert.ok(await page.locator('.badge.is-deload').count() > 0, 'o deload precisa estar sinalizado');
 
   await page.locator('button[data-action="cycle-week-set"][data-week="1"]').click();
@@ -1561,7 +1772,7 @@ test('exportação JSON, reimportação, snapshot e CSV de 27 colunas pela inter
   assert.match(json.filename, /^treino-hard-backup-\d{8}\.json$/);
   const backup = JSON.parse(json.text);
   assert.equal(backup.app, 'treino-hard-fofo');
-  assert.equal(backup.schemaVersion, 16);
+  assert.equal(backup.schemaVersion, 17);
   assert.equal(backup.format, 'treino-hard-backup');
   assert.equal(backup.state.sessions.length, before.sessions.length);
   assert.equal(backup.state.cardio.length, 1);
@@ -1596,7 +1807,7 @@ test('exportação JSON, reimportação, snapshot e CSV de 27 colunas pela inter
   await page.locator('#app-modal').waitFor({state: 'visible'});
   const previewText = await page.locator('#app-modal').innerText();
   assert.match(previewText, /Prévia da importação/);
-  assert.match(previewText, /Versão de origem\s*16/);
+  assert.match(previewText, /Versão de origem\s*17/);
   assert.match(previewText, new RegExp(`Sessões novas\\s*${before.sessions.length}`));
   assert.match(previewText, /Medições\s*1/);
   assert.equal((await readStoredDocument(page)).cardio.length, 2, 'a prévia não pode alterar nada');
@@ -1768,7 +1979,7 @@ test('importações hostis e malformadas são recusadas sem tocar no documento',
   const directory = scratchDir(t);
   await seedSampleData(page);
   const before = await readStoredDocument(page);
-  const envelope = {app: 'treino-hard-fofo', schemaVersion: 16, format: 'treino-hard-backup', exportedAt: new Date().toISOString(), state: before};
+  const envelope = {app: 'treino-hard-fofo', schemaVersion: 17, format: 'treino-hard-backup', exportedAt: new Date().toISOString(), state: before};
 
   const withState = extra => JSON.stringify(Object.assign({}, envelope, {state: Object.assign({}, before, extra)}));
   let deep = {value: 1};
@@ -1784,10 +1995,10 @@ test('importações hostis e malformadas são recusadas sem tocar no documento',
     ['array em vez de objeto', writeScratchFile(directory, 'array.json', '[1,2,3]'), /objeto JSON/i],
     ['chave __proto__', writeScratchFile(directory, 'proto.json', '{"app":"treino-hard-fofo","schemaVersion":13,"state":{"__proto__":{"poluido":true}}}'), /propriedades proibidas|profundidade/i],
     ['chave constructor', writeScratchFile(directory, 'ctor.json', '{"app":"treino-hard-fofo","schemaVersion":13,"state":{"sessions":[{"constructor":{"x":1}}]}}'), /propriedades proibidas|profundidade/i],
-    ['profundidade excessiva', writeScratchFile(directory, 'fundo.json', JSON.stringify({app: 'treino-hard-fofo', schemaVersion: 16, state: deep})), /propriedades proibidas|profundidade/i],
+    ['profundidade excessiva', writeScratchFile(directory, 'fundo.json', JSON.stringify({app: 'treino-hard-fofo', schemaVersion: 17, state: deep})), /propriedades proibidas|profundidade/i],
     ['campo inesperado no estado', writeScratchFile(directory, 'extra.json', withState({campoDesconhecido: 1})), /Campos inesperados/i],
     ['texto acima do limite', longFile, /texto inválido|acima do limite/i],
-    ['esquema futuro', writeScratchFile(directory, 'futuro.json', JSON.stringify(Object.assign({}, envelope, {schemaVersion: 17}))), /versão mais nova/i],
+    ['esquema futuro', writeScratchFile(directory, 'futuro.json', JSON.stringify(Object.assign({}, envelope, {schemaVersion: 18}))), /versão mais nova/i],
     ['outro aplicativo', writeScratchFile(directory, 'outro.json', JSON.stringify(Object.assign({}, envelope, {app: 'outro-app'}))), /não pertence ao Treino Hard/i]
   ];
 
@@ -1849,7 +2060,7 @@ test('cópias automáticas e recuperação bruta podem ser listadas, restauradas
 
   // Uma importação registra material bruto recuperável.
   const source = writeScratchFile(directory, 'origem.json', JSON.stringify({
-    app: 'treino-hard-fofo', schemaVersion: 16, format: 'treino-hard-backup', state: await readStoredDocument(page)
+    app: 'treino-hard-fofo', schemaVersion: 17, format: 'treino-hard-backup', state: await readStoredDocument(page)
   }));
   await openTab(page, 'Ajustes');
   await page.locator('#import-file').setInputFiles(source);
@@ -3164,7 +3375,7 @@ test('quem tem a 2.2 instalada recebe a 3.x e mantém o histórico legado', {tim
 
   // 4. O histórico do esquema 9 vira ciclo legado, sem virar treino atual.
   const documento = await readStoredDocument(nova);
-  assert.equal(documento.schemaVersion, 16);
+  assert.equal(documento.schemaVersion, 17);
   assert.equal(documento.legacyCycles.length >= 1, true, 'o ciclo ABC precisa ser preservado');
   const registros = documento.legacyCycles.flatMap(cycle => cycle.records);
   assert.equal(registros.length >= 2, true);
@@ -3463,7 +3674,7 @@ test('atualização física 12 para 13 preserva registros reais, recuperação e
   await page.clock.setFixedTime(new Date(2026, 7, 31, 8));
   await reloadApp(page);
   const migrated = await readStoredDocument(page);
-  assert.equal(migrated.schemaVersion, 16);
+  assert.equal(migrated.schemaVersion, 17);
   assert.ok(migrated.revision > old.revision);
   const all = state => [...state.sessions, ...state.archives.flatMap(item => item.sessions)];
   for (const source of all(old)) {
@@ -3499,7 +3710,7 @@ test('atualização física 12 para 13 preserva registros reais, recuperação e
   const backups = await readStoredRows(page, 'automaticBackups');
   const backup = backups.find(item => item.id === 'auto-2026-08-31');
   assert.ok(backup, 'o backup diário deve existir depois da confirmação física');
-  assert.equal(backup.state.schemaVersion, 16);
+  assert.equal(backup.state.schemaVersion, 17);
   assert.deepEqual(backup.state.sessions.find(item => item.id === 'fixture-session-legs-partial'), migrated.sessions.find(item => item.id === 'fixture-session-legs-partial'));
   await reloadApp(page);
   await reloadApp(page);
@@ -3529,7 +3740,7 @@ test('atualização física 11 para 13 confirma a migração antes do backup ini
   assert.equal(await page.locator('#save-state').innerText(), 'Salvo neste aparelho');
   assert.doesNotMatch(await page.locator('#app-notice').innerText().catch(() => ''), /esquema atual|falha na inicialização/i);
   const migrated = await readStoredDocument(page);
-  assert.equal(migrated.schemaVersion, 16);
+  assert.equal(migrated.schemaVersion, 17);
   assert.ok(migrated.revision > oldState.revision, 'a migração precisa ser confirmada no documento físico');
   assert.equal(migrated.sessions.length, oldState.sessions.length, 'as sessões existentes precisam ser preservadas');
   assert.deepEqual(errors, []);
@@ -4025,7 +4236,7 @@ test('degrau personalizado persiste por aparelho e o volume muscular usa apenas 
   await degrau.fill('7.5');
   await degrau.blur();
   const documentoComDegrau = await waitForStoredRevision(page, documentoComMaquina.revision);
-  assert.equal(documentoComDegrau.schemaVersion, 16);
+  assert.equal(documentoComDegrau.schemaVersion, 17);
   assert.deepEqual(documentoComDegrau.settings.equipmentLoadSteps.map(item => ({
     machineId: item.machineId,
     step: item.step
@@ -4476,9 +4687,13 @@ test('série adversa permanece no histórico bruto mas nunca vira referência ou
   assert.match(history, /Melhor série registrada: 30 × 12/);
   assert.doesNotMatch(history, /99 × 5/);
   await page.keyboard.press('Escape');
+  const beforeCopy = await readStoredDocument(page);
   await card().getByRole('button', {name: '↩ Copiar anterior', exact: true}).click();
-  first = card().locator('.set-row:not(.is-warmup)').nth(0);
-  assert.equal(await first.locator('.set-field-load input').inputValue(), '30');
+  await waitForStoredRevision(page, beforeCopy.revision);
+  const copied = card().locator('.set-row:not(.is-warmup) .set-field-load input');
+  assert.equal(await copied.nth(0).getAttribute('placeholder'), 'kg');
+  assert.deepEqual(await copied.evaluateAll(inputs => inputs.map(input => input.value)), ['', '30', ''],
+    'a primeira série com dor não sugere carga; a segunda válida permanece na segunda posição');
   assert.deepEqual(errors, []);
 });
 

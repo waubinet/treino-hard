@@ -6,8 +6,10 @@
   const APP_ID = 'treino-hard-fofo';
   // Versão do aplicativo: muda a cada publicação funcional.
   // O esquema persistido só muda quando o formato gravado realmente muda.
-  const APP_VERSION = '3.11.1';
-  const SCHEMA_VERSION = 16;
+  const APP_VERSION = '3.11.2';
+  const SCHEMA_VERSION = 17;
+  // Uma sessão pode ficar fechada por anos antes de ser reaberta.
+  const MAX_PAUSED_SECONDS = 2 * 8640000000000;
   const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
   const MAX_SESSIONS = 5000;
   const MAX_SERIES_PER_EXERCISE = 64;
@@ -495,7 +497,7 @@
       requireEnum(session, 'status', [...SESSION_STATUSES], label, false);
       requireIso(session, 'startedAt', label, false);
       requireIso(session, 'pausedAt', label, false);
-      requireNumber(session, 'pausedSeconds', label, 0, 10000000, false, false);
+      requireNumber(session, 'pausedSeconds', label, 0, value.schemaVersion >= 17 ? MAX_PAUSED_SECONDS : 10000000, false, false);
       requireIso(session, 'completedAt', label, false);
       requireNumber(session, 'durationSeconds', label, 0, 10000000, false, false);
       requireDate(session, 'rescheduledFrom', label, false);
@@ -884,7 +886,7 @@
       status,
       startedAt: validIso(value.startedAt),
       pausedAt: validIso(value.pausedAt),
-      pausedSeconds: Math.max(0, Math.min(10000000, Number(value.pausedSeconds) || 0)),
+      pausedSeconds: Math.max(0, Math.min(schemaVersion >= 17 ? MAX_PAUSED_SECONDS : 10000000, Number(value.pausedSeconds) || 0)),
       completedAt: validIso(value.completedAt),
       durationSeconds: Math.max(0, Math.min(10000000, Number(value.durationSeconds) || 0)),
       rescheduledFrom: validDate(value.rescheduledFrom),
@@ -1375,6 +1377,13 @@
     value = deepClone(value);
     value.schemaVersion = 16;
     value.migrationLog.push({at:new Date().toISOString(),from:15,to:16,summary:'Sessões antigas permanecem sem check-in.'});
+    return migrate16To17(value);
+  }
+
+  function migrate16To17(source) {
+    const value = deepClone(source);
+    value.schemaVersion = 17;
+    value.migrationLog.push({at:new Date().toISOString(),from:16,to:17,summary:'Pausas longas permitidas na reabertura. Horários já gravados preservados.'});
     const normalized = normalizeState(value);
     assertCurrentStateStructure(normalized);
     return normalized;
@@ -1388,7 +1397,8 @@
     if (!Number.isInteger(version) || version < 1) throw new Error('O documento declara um esquema inválido; nada foi migrado.');
     if (version > SCHEMA_VERSION) throw new Error('O backup foi criado por uma versão mais nova do aplicativo.');
     if (version < 10 && (Object.prototype.hasOwnProperty.call(payload, 'sessions') || Object.prototype.hasOwnProperty.call(payload, 'state'))) throw new Error('O formato de sessões não corresponde ao esquema declarado; nada foi migrado.');
-    if (version === 16) return normalizeState(validateNewStateEnvelope(payload));
+    if (version === 17) return normalizeState(validateNewStateEnvelope(payload));
+    if (version === 16) return migrate16To17(validateNewStateEnvelope(payload));
     if (version === 15) return migrate15To16(validateNewStateEnvelope(payload));
     if (version === 14) return migrate14To15(validateNewStateEnvelope(payload));
     if (version === 13) return migrate13To14(validateNewStateEnvelope(payload));

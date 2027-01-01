@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.11.2 — auditoria da semana completa
+
+- Cargas anteriores e sugestões nos campos seguem a posição da série. Pular uma série na origem ou confirmar uma no destino não desloca as demais. Uma ficha já planejada pode recuperar a máquina ao iniciar, se não houver dados nesse exercício, respeitando variação e lado.
+- Resumo da ficha com a faixa inicial e o total da sessão, inclusive terra, deload e consultas históricas. Sem mudanças no catálogo, séries, metas, exercícios ou progressão.
+- Evolução distingue carga ausente de zero e não calcula assimetrias sem duas cargas. FORDO separa a data efetiva dos treinos da agenda do ciclo; o selo de PR usa a data real antes de desempatar pelo horário.
+- Relato de desconforto do check-in e ocorrências por exercício separados no resumo. Indicação de volume parcial quando faltam cargas.
+- Remarcação valida a data no modal e protege contra duplo toque. Ao recarregar outra versão dos dados, ações de desfazer e cronômetro anteriores são descartados.
+- Esquema 17: reabrir preserva o início e desconta o tempo fechado. Migração do esquema 16 amplia o intervalo aceito de pausa, sem reconstrução de horários já alterados por versões antigas.
+
 ## 3.11.1
 
 - Auditoria móvel de Empurrar A: 3 aquecimentos e 20 séries, pausa e recarga. Bloqueio de zero repetições, proteção de correções contra desfazer e CSV com check-in, Luna, tipo de atividade e FC. 160 testes de dados e 90 de navegador.

@@ -146,7 +146,7 @@
   }
 
   function isProgressionEligibleSet(set) {
-    return Boolean(set) && set.type === 'work' && set.status === 'completed' && Core.isSetConfirmed(set);
+    return Boolean(set) && set.type === 'work' && set.status === 'completed' && Number(set.reps) > 0 && Core.isSetConfirmed(set);
   }
 
   function captureFocusDescriptor(preferredElement) {
@@ -320,7 +320,7 @@
       .filter(item => item.id !== session.id && ['completed', 'partial'].includes(item.status))
       .sort((a, b) => (b.actualDate || b.plannedDate).localeCompare(a.actualDate || a.plannedDate));
     session.exercises.forEach(log => {
-      if (log.machineId) return;
+      if (log.machineId || Core.hasExerciseExecutionData(log)) return;
       for (const anterior of anteriores) {
         const igual = anterior.exercises.find(item =>
           item.exerciseId === log.exerciseId && item.variationId === log.variationId && item.side === log.side && item.machineId);
@@ -498,10 +498,11 @@
   // Bloco único de resumo, no lugar de quatro cartões soltos.
   function renderWeekSummary() {
     if (!dom.weekSummary || !state) return;
-    const week = state.cycle.currentWeek;
     const focusedSession = Data.WORKOUT_BY_ID[currentTab] ? sessionForWorkout(currentTab) : sessionForToday();
+    const week = focusedSession ? focusedSession.week : state.cycle.currentWeek;
     const focused = focusedSession ? Core.sessionWorkout(focusedSession) : Data.WORKOUT_BY_ID[currentTab];
-    const prescription = Data.prescriptionFor(Data.CATALOG.chest_press_machine, week, false);
+    const first = focusedSession && sessionPrimaryPrescription(focusedSession);
+    const prescription = first ? first.prescriptionSnapshot : Data.prescriptionFor(Data.CATALOG.chest_press_machine, week, false);
     const rir = prescription.rirMin == null ? '—' : prescription.rirMin === prescription.rirMax ? String(prescription.rirMin) : `${prescription.rirMin}–${prescription.rirMax}`;
     const cell = (label, value, big) => element('div', {className: 'wcell'}, [
       element('div', {className: 'lbl', text: label}),
@@ -511,7 +512,7 @@
       cell('Semana', week === 8 ? 'DL' : String(week), true),
       cell('Repetições', prescription.label),
       cell('RIR', rir),
-      cell('Séries', focused ? String(focused.workSetTotal) : '—')
+      cell('Séries', focusedSession ? String(plannedSeries(focusedSession)) : focused ? String(focused.workSetTotal) : '—')
     ]));
   }
 
@@ -715,6 +716,15 @@
     return element('article', {className: 'summary-card'}, [
       element('span', {text: label}), element('strong', {text: value}), detail ? element('small', {text: detail}) : null
     ]);
+  }
+
+  function plannedSeries(session) {
+    // A ficha conta a prescrição uma vez mesmo quando há um registro por lado.
+    const totals = new Map();
+    for (const log of session.exercises) {
+      totals.set(log.exerciseId, log.sets.filter(set => set.type === 'work').length);
+    }
+    return [...totals.values()].reduce((sum, count) => sum + count, 0);
   }
 
   function sessionPrimaryPrescription(session) {
@@ -1350,7 +1360,9 @@
     const sets = log.sets.filter(s => isProgressionEligibleSet(s) && +s.load && +s.reps);
     if (!sets.length) return null;
     const points = comparisonRecords().find(g => g.key === exerciseLoadKey(log))?.points || [];
-    const prior = personalRecords(points.filter(p => p.sessionId !== session.id && p.time < (session.startedAt || session.completedAt)));
+    const date = session.actualDate || session.plannedDate;
+    const prior = personalRecords(points.filter(p => p.sessionId !== session.id &&
+      (p.date < date || (p.date === date && p.time < (session.startedAt || session.completedAt)))));
     const wins = [];
     if (prior.maxLoad && sets.some(s => +s.load > prior.maxLoad.value)) wins.push('carga');
     if (prior.setVolume && sets.some(s => Math.round(s.load*s.reps*100)/100 > prior.setVolume.value)) wins.push('volume');
@@ -1409,11 +1421,11 @@
     quick.push(button('☰ Histórico', 'exercise-history', 'quickbtn', {sessionId: session.id, exerciseId: exerciseLog.id}));
     if (previous) quick.push(button('↩ Copiar anterior', 'copy-previous-loads', 'quickbtn', {sessionId: session.id, exerciseId: exerciseLog.id}));
     if (workSets.length > 1) quick.push(button('⧉ Repetir 1ª série', 'repeat-first-set', 'quickbtn', {sessionId: session.id, exerciseId: exerciseLog.id}));
-    if (lastSetUndo && lastSetUndo.sessionId === session.id && lastSetUndo.exerciseId === exerciseLog.id) {
+    if (isSessionEditable(session) && lastSetUndo && lastSetUndo.sessionId === session.id && lastSetUndo.exerciseId === exerciseLog.id) {
       quick.push(button('↶ Desfazer', 'timer-undo', 'quickbtn undo'));
     }
 
-    const previousLoad = previous && previous.workSets[0] ? previous.workSets[0].load : '';
+    const previousLoads = previous ? loadsByPosition(previous.log) : [];
 
     return element('article', {className: `section-card card ${kind}${exercicioConcluido ? ' done' : ''}`, attrs: {id: `exercicio-${workoutExercise.id}`}}, [
       element('div', {className: 'card-header chead'}, [
@@ -1452,7 +1464,7 @@
       quick.length ? element('div', {className: 'quickrow'}, quick) : null,
       element('div', {className: 'set-table'}, workSets.map((set, index) => renderSetRow(session, exerciseLog, set, index + 1, {
         exerciseName: workoutExercise.name,
-        loadPlaceholder: previousLoad || 'kg',
+        loadPlaceholder: previousLoads[index] || 'kg',
         repsPlaceholder: snapshot.label
       }))),
       element('div', {className: `recommendation${recommendation.code === 'increase' ? ' is-increase' : recommendation.code === 'review' ? ' is-review' : ''}`}, [
@@ -1506,7 +1518,7 @@
     const children = [
       element('article', {className: 'card session-card'}, [
         element('div', {className: 'card-header'}, [
-          element('div', {className: 'card-title'}, [element('h3', {text: `${formatDate(session.plannedDate, true)} · Semana ${session.week}`}), element('p', {text: `${workout.workSetTotal} séries de trabalho planejadas; aquecimentos não entram no volume${session.exercises.some(log => log.side !== 'bilateral') ? ' e cada exercício unilateral conta uma vez, embora seja executado nos dois lados' : ''}.`})]),
+          element('div', {className: 'card-title'}, [element('h3', {text: `${formatDate(session.plannedDate, true)} · Semana ${session.week}`}), element('p', {text: `${plannedSeries(session)} séries de trabalho planejadas; aquecimentos não entram no volume${session.exercises.some(log => log.side !== 'bilateral') ? ' e cada exercício unilateral conta uma vez, embora seja executado nos dois lados' : ''}.`})]),
           element('span', {className: `status-pill${session.status === 'completed' ? ' is-complete' : ''}`, text: SESSION_LABELS[session.status]})
         ]),
         progressBar(progress, 'itens'),
@@ -1682,14 +1694,15 @@
         if (!groups.has(key)) groups.set(key, {key, exercise, variationId: log.variationId, machineId: log.machineId, side: log.side, ranges: new Set(), points: []});
         groups.get(key).ranges.add(range);
         const workSets = log.sets.filter(set => set.type === 'work');
-        const completed = workSets.filter(set => set.status === 'completed' && Number(set.reps) > 0 && Core.isSetConfirmed(set));
+        const completed = workSets.filter(isProgressionEligibleSet);
         if (!workSets.length) return;
-        const loads = completed.map(set => Number(set.load) || 0);
+        const loaded = completed.filter(set => set.load !== '' && set.load != null);
+        const loads = loaded.map(set => Number(set.load));
         const reps = completed.map(set => Number(set.reps) || 0);
         const rirs = completed.map(set => Core.rirNumber(set.rir)).filter(value => value != null);
         groups.get(key).points.push({
           time: session.startedAt || session.completedAt || (session.actualDate || session.plannedDate) + 'T00:00:00.000Z',
-          setVolume: Math.max(0,...completed.map(s=>Math.round(s.load*s.reps*100)/100)),
+          setVolume: Math.max(0,...loaded.map(s=>Math.round(s.load*s.reps*100)/100)),
           date: session.actualDate || session.plannedDate,
           sessionId: session.id,
           workout: workout.label,
@@ -1697,11 +1710,11 @@
           deload: Boolean(snapshot && snapshot.deload),
           range,
           maxLoad: loads.length ? Math.max(...loads) : null,
-          volume: completed.length ? completed.reduce((sum, set) => sum + (Number(set.load) || 0) * (Number(set.reps) || 0), 0) : null,
+          volume: loaded.length === completed.length && loaded.length ? loaded.reduce((sum, set) => sum + set.load * set.reps, 0) : null,
           reps: reps.length ? Math.max(...reps) : null,
           rir: rirs.length ? rirs.reduce((sum, value) => sum + value, 0) / rirs.length : null,
           pain: workSets.filter(set => set.status === 'pain' && Core.isSetConfirmed(set)).length + (log.feeling === 'pain' ? 1 : 0),
-          bestSet: completed.sort((a, b) => (Number(b.load) || 0) - (Number(a.load) || 0) || (Number(b.reps) || 0) - (Number(a.reps) || 0))[0] || null
+          bestSet: loaded.sort((a, b) => b.load - a.load || b.reps - a.reps)[0] || null
         });
       });
     });
@@ -1930,6 +1943,8 @@
     const end = localDateFromOffset(monday, 6);
     const inWeek = date => date >= start && date <= end;
     const plan = state.sessions.filter(s => inWeek(s.plannedDate) && !['cancelled', 'rescheduled'].includes(s.status));
+    const done = allSessions().filter(s => s.status === 'completed' && inWeek(s.actualDate || s.plannedDate));
+    const onPlan = plan.filter(s => s.status === 'completed' && inWeek(s.actualDate || s.plannedDate)).length;
     const walks = state.cardio.filter(c => c.importedType!=='workout' && inWeek(c.date) && !c.status.startsWith('not_'));
     const minutes = walks.reduce((sum, c) => sum + c.durationMinutes, 0);
     const days = new Set(state.homeRoutines.filter(h => inWeek(h.date)).map(h => h.date));
@@ -1945,7 +1960,9 @@
     return element('section', {className: 'card', attrs: {id: 'fordo'}}, [
       element('h3', {text: 'FORDO · Resumo semanal'}),
       element('p', {className: 'fine-print', text: formatDate(start) + ' a ' + formatDate(end)}),
-      element('p', {text: 'Treinos concluídos: ' + plan.filter(s => s.status === 'completed').length + ' de ' + plan.length + ' planejados'}),
+      element('p', {text: 'Treinos concluídos: ' + done.length + (done.length === onPlan
+        ? ' de ' + plan.length + ' planejados'
+        : ' na semana · ' + onPlan + ' de ' + plan.length + ' planejados no ciclo atual')}),
       element('p', {text: 'Caminhada: ' + minutes.toLocaleString('pt-BR') + ' min · Vacuum: ' + days.size + ' dia(s)'}),
       element('strong', {text: 'Maiores avanços de carga'}),
       element('p', {className: 'fine-print', text: 'Melhor carga da semana contra a última sessão anterior na mesma configuração, sem deload.'}),
@@ -2380,6 +2397,7 @@
     try {
       const restored = await storage.restoreBackup(backupId, state);
       state = restored;
+      clearSessionActions();
       persistedRevision = restored.revision;
       rememberConsistentState(restored);
       closeModal();
@@ -2417,6 +2435,8 @@
 
   function markSessionStarted(session) {
     if (session.status !== 'planned') return;
+    // As fichas B já existiam quando a máquina foi identificada na ficha A.
+    herdarMaquinas(session);
     session.status = 'started';
     session.startedAt = new Date().toISOString();
     session.actualDate = Core.localDateKey();
@@ -2599,7 +2619,11 @@
         .sort((a, b) => (Number(b.load) || 0) - (Number(a.load) || 0) || (Number(b.reps) || 0) - (Number(a.reps) || 0))[0];
       return melhor && exercise ? `${exercise.name}${log.side !== 'bilateral' ? ` (${log.side === 'left' ? 'esq.' : 'dir.'})` : ''} · ${melhor.load} × ${melhor.reps}` : null;
     }).filter(Boolean).slice(0, 5);
-    const desconfortos = session.exercises.filter(log => ['pain', 'awkward'].includes(log.feeling)).length;
+    const desconfortos = new Set(session.exercises.filter(log =>
+      ['pain', 'awkward'].includes(log.feeling) || log.sets.some(set => set.status === 'pain' && Core.isSetConfirmed(set)) ||
+      log.mobilityFeedback?.right?.pain || log.mobilityFeedback?.left?.pain
+    ).map(log => log.exerciseId)).size;
+    const semCarga = series.filter(set => isProgressionEligibleSet(set) && !set.load).length;
     const linha = (rotulo, valor) => element('div', {className: 'split-row'}, [element('strong', {text: rotulo}), element('span', {text: valor})]);
 
     openModal(status === 'completed' ? 'Treino concluído' : 'Treino encerrado como parcial', element('div', {}, [
@@ -2608,8 +2632,11 @@
         linha('Duração', session.durationSeconds ? formatDuration(session.durationSeconds) : 'não registrada'),
         linha('Exercícios', `${progresso.done}/${progresso.total}`),
         linha('Séries confirmadas', `${confirmadas.length}/${series.length}${session.exercises.some(log => log.side !== 'bilateral') ? ' registros, com cada lado identificado' : ''}`),
-        linha('Volume registrado', `${Math.round(volume).toLocaleString('pt-BR')} kg × rep. equivalentes`),
-        linha('Desconforto registrado', desconfortos ? `${desconfortos} exercício(s)` : 'nenhum')
+        linha('Volume registrado', semCarga && !series.some(set => isProgressionEligibleSet(set) && set.load)
+          ? 'Sem carga informada'
+          : `${Math.round(volume).toLocaleString('pt-BR')} kg × rep. equivalentes${semCarga ? ' (parcial: há séries sem carga)' : ''}`),
+        linha('Dor ou desconforto no check-in', session.checkIn?.pain || 'não informado'),
+        desconfortos ? linha('Exercícios com desconforto', String(desconfortos)) : null
       ]),
       session.exercises.some(log => log.side !== 'bilateral') ? element('p', {className: 'fine-print', text: 'No volume equivalente, os dois lados juntos contam uma vez. Cada registro unilateral contribui com metade; isso evita dobrar o volume ao registrar os dois lados.'}) : null,
       melhores.length ? element('div', {className: 'summarybest'}, [
@@ -2773,7 +2800,15 @@
     updateTimerUndoState();
   }
 
+  function clearSessionActions() {
+    lastSetUndo = null;
+    selectedSessionId = '';
+    stopTimer();
+    void releaseWakeLock();
+  }
+
   function stopTimerForSession(sessionId) {
+    if (lastSetUndo && lastSetUndo.sessionId === sessionId) lastSetUndo = null;
     if (timerContext && timerContext.sessionId === sessionId) stopTimer();
     else updateTimerUndoState();
   }
@@ -3084,7 +3119,13 @@
     }
     if (action === 'session-cancel-confirm') { if (await setTerminalSessionStatus(session, 'cancelled')) closeModal(); return; }
     if (action === 'session-reschedule') { openRescheduleModal(session); return; }
-    if (action === 'session-reschedule-confirm') { await confirmReschedule(session); return; }
+    if (action === 'session-reschedule-confirm') {
+      if (target.disabled) return;
+      target.disabled = true;
+      try { await confirmReschedule(session); }
+      finally { target.disabled = false; }
+      return;
+    }
     if (action === 'session-reopen') { await reopenSession(session); return; }
 
     const found = findSet(session, target.dataset.exerciseId, target.dataset.setId);
@@ -3397,9 +3438,11 @@
   }
 
   function openRescheduleModal(session) {
-    const input = element('input', {className: 'input', attrs: {type: 'date', id: 'reschedule-date', min: Core.localDateKey(), required: true}, props: {value: session.plannedDate}});
+    const today = Core.localDateKey();
+    const input = element('input', {className: 'input', attrs: {type: 'date', id: 'reschedule-date', min: today, required: true, 'aria-describedby':'reschedule-error'}, props: {value: session.plannedDate < today ? today : session.plannedDate}});
     openModal('Remarcar sessão', element('div', {}, [
       field('Nova data planejada', input),
+      element('div', {attrs:{id:'reschedule-error',role:'alert'}}),
       element('p', {className: 'fine-print', text: 'A sessão original ficará como remarcada e uma nova sessão será criada. O app não reorganiza outras sessões automaticamente.'}),
       element('div', {className: 'button-row'}, [button('Confirmar remarcação', 'session-reschedule-confirm', 'primary-button', {sessionId: session.id}), button('Voltar', 'close-modal', 'secondary-button')])
     ]));
@@ -3408,8 +3451,14 @@
   async function confirmReschedule(session) {
     const input = document.getElementById('reschedule-date');
     const newDate = input ? Core.validDate(input.value) : '';
-    if (!newDate) { showNotice('Escolha uma data válida para remarcar.', 'warning'); return; }
+    if (!input || !isSessionEditable(session)) return;
+    if (!newDate || newDate < Core.localDateKey()) {
+      document.getElementById('reschedule-error').textContent = 'Escolha hoje ou uma data futura.';
+      input.focus();
+      return;
+    }
     await storage.createSnapshot(state, 'Antes de remarcar sessão');
+    if (!input.isConnected || session !== findSession(session.id) || !isSessionEditable(session)) return;
     const replacement = Core.createRescheduledSession(session, newDate, session.week, state.settings);
     const completedAt = new Date().toISOString();
     closeSessionTiming(session, completedAt);
@@ -3429,9 +3478,10 @@
     const previousDuration = Math.max(0, Number(session.durationSeconds) || 0);
     session.status = session.startedAt ? 'paused' : 'planned';
     if (session.status === 'paused') {
-      session.startedAt = new Date(now.getTime() - previousDuration * 1000).toISOString();
+      // Preservar o início real para histórico, PR e deduplicação de atividades.
+      const elapsed = Math.round((now.getTime() - Date.parse(session.startedAt)) / 1000);
       session.pausedAt = now.toISOString();
-      session.pausedSeconds = 0;
+      session.pausedSeconds = Math.max(0, elapsed - previousDuration);
     }
     session.completedAt = '';
     session.durationSeconds = previousDuration;
@@ -3573,22 +3623,32 @@
     await persist('Sessão planejada para hoje.', true);
   }
 
+  function loadsByPosition(log) {
+    return log.sets.filter(set => set.type === 'work')
+      .map(set => isProgressionEligibleSet(set) ? set.load : '');
+  }
+
   async function copyPreviousLoads(sessionId, exerciseId) {
     const session = findSession(sessionId);
     const log = findExerciseLog(session, exerciseId);
     if (!session || !log) return;
     const previous = previousComparablePerformance(session, log);
     if (!previous) { showNotice('Nenhuma execução anterior exatamente comparável foi encontrada.', 'warning'); return; }
-    const source = previous.workSets;
-    // Só a carga viaja. Conclusão, horário, status, RIR, observação e feedback
-    // pertencem à execução de hoje e continuam em branco.
-    const target = log.sets.filter(set => set.type === 'work' && !Core.isSetConfirmed(set));
-    if (!target.length) {
+    const source = loadsByPosition(previous.log);
+    // Preservar posições e lacunas; nenhuma confirmação viaja com a carga.
+    const target = log.sets.filter(set => set.type === 'work');
+    if (target.every(Core.isSetConfirmed)) {
       showNotice('Todas as séries já foram confirmadas; nada foi sobrescrito.', 'warning');
       return;
     }
-    target.forEach((set, index) => { if (source[index] && source[index].load) set.load = source[index].load; });
-    await persist('Cargas anteriores copiadas; repetições, RIR e status permaneceram vazios.', true);
+    let copied = 0;
+    target.forEach((set, index) => {
+      if (Core.isSetConfirmed(set) || !source[index]) return;
+      set.load = source[index];
+      copied++;
+    });
+    if (!copied) { showNotice('Não há carga anterior confirmada para as séries pendentes.', 'warning'); return; }
+    await persist('Cargas anteriores copiadas por posição. Repetições, RIR e status não foram alterados.', true);
   }
 
   async function saveCardio(formData, form) {
@@ -3731,8 +3791,7 @@
     const saved = await persist('Periodização zerada; o ciclo anterior foi arquivado e a semana 1 foi iniciada.', true);
     if (!saved) return;
     closeModal();
-    stopTimer();
-    await releaseWakeLock();
+    clearSessionActions();
   }
 
   async function restoreSnapshot() {
@@ -3748,6 +3807,7 @@
       const restored = Core.deepClone(snapshot.state);
       restored.revision = persistedRevision;
       state = await storage.writeDocument(restored, persistedRevision, {});
+      clearSessionActions();
       persistedRevision = state.revision;
       rememberConsistentState(state);
       closeModal();
@@ -3943,6 +4003,7 @@
       const imported = Core.normalizeState(pendingImport.preview.state);
       imported.revision = persistedRevision;
       state = await storage.writeDocument(imported, persistedRevision, {});
+      clearSessionActions();
       persistedRevision = state.revision;
       rememberConsistentState(state);
       pendingImport = null;
@@ -3985,6 +4046,7 @@
     const latest = await storage.readDocument();
     if (!latest) { showNotice('Não foi possível reler o documento local.', 'error'); return; }
     state = latest;
+    clearSessionActions();
     persistedRevision = latest.revision;
     rememberConsistentState(latest);
     inputSaveFailed = false;

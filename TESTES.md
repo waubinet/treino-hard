@@ -1,5 +1,13 @@
 # Plano e evidências de teste
 
+## Rodada 3.11.2 / esquema 17 — auditoria de uso semanal
+
+- No Chrome, com dados fictícios e tela de 390 × 844, a simulação percorreu Empurrar, Puxar e Pernas A e B: mobilidade, aquecimentos, cargas, repetições, RIR, registros por lado, reaproveitamento da máquina e check-in. Foram 20 + 16 + 15 séries de trabalho em cada metade da semana, 102 equivalentes no total. FORDO mostrou 6 de 6 no domingo e 0 de 6 na segunda seguinte, com os seis registros preservados.
+- Regressões: cópia e sugestões por posição da série; lacunas sem deslocar cargas; comparação entre lados sem inventar zero; remarcação em data passada e toque duplo; descarte de desfazer e descanso ao reler dados de outra aba; contagem pela data efetiva, faixas e totais na semana de descarga. Testada também a reabertura com pausa longa e ida/volta de backup na migração 16 → 17.
+- Na primeira execução completa, uma expectativa antiga exigia que a carga da segunda série ocupasse a primeira, interrompida por dor. O teste passou a exigir a primeira posição vazia e a segunda com a carga original, mantendo a verificação de exclusão da série interrompida dos recordes.
+- Resultado local final: **161/161** testes de lógica/dados/cache e **95/95** de navegador, sem falhas, cancelamentos ou testes ignorados. Sintaxe e diferenças verificadas. Revisão local em Chrome com app 3.11.2, esquema 17, cache `treino-hard-v3.11.2`, recarga offline e zero erros de página/console. Ficha e periodização inalteradas.
+- Evidências locais em `output/playwright/`: `unit-3.11.2.log`, `browser-3.11.2-final.log`, `local-3.11.2.log` e capturas em `3.11.2-local/`. A simulação não substitui iPhone físico, instalação nativa, leitor de tela real ou reprodução individual dos vídeos.
+
 ## Rodada 3.7.2 / esquema 13 — 2026-10-23
 
 Gate local aprovado: **156/156** testes de lógica/dados/cache e **83/83** em Chrome (80 cenários principais e três subtestes), zero falhas, cancelamentos ou ignorados na execução final (**481.429 ms**). Publicação e smoke público aprovados.
