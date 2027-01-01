@@ -60,6 +60,20 @@ function createSvgNode(name) {
   };
 }
 
+test('Limpeza local mantém ajustes e recusa revisão obsoleta no fallback', async ()=>{
+  const app=boot();
+  const storage=new app.Storage.AppStorage();
+  const state=await storage.init();
+  await storage.createSnapshot(state,'teste');
+  await assert.rejects(storage.clearRecords(state,state.revision+1));
+  assert.ok(await storage.latestSnapshot());
+  const fresh=await storage.clearRecords(state,state.revision);
+  assert.equal(await storage.latestSnapshot(),null);
+  assert.deepEqual(fresh.settings,state.settings);
+  assert.notEqual(fresh.cycle.id,state.cycle.id);
+  assert.equal(fresh.revision,state.revision+1);
+});
+
 function boot(initialStorage = {}, options = {}) {
   const store = new Map(Object.entries(initialStorage));
   const failingSetItems = new Set(options.failSetItemKeys || []);

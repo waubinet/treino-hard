@@ -92,6 +92,45 @@ test('Lembrete depende de registros novos e só baixa por clique', async t => {
   assert.deepEqual(errors,[]);
 });
 
+test('Limpeza local: confirmação, falha e semana 1 sem registros', async t=>{
+  const {page,errors}=await openApp(t,{fixedTime:SEGUNDA_FIXA});
+  const data=await readStoredDocument(page);
+  data.settings.vacuumDuration=45;
+  data.cardio=await page.evaluate(()=>[THFCore.normalizeCardio({date:'2026-08-10',durationMinutes:20,savedAt:new Date().toISOString()},0)]);
+  await writeStoredDocument(page,data);
+  await reloadApp(page);
+  await openTab(page,'Ajustes');
+  const click=action=>page.locator('[data-action="'+action+'"]').first().click();
+  await click('erase-request');
+  await click('erase-confirm');
+  await page.locator('#erase-error').getByText(/Digite APAGAR/).waitFor();
+  await page.getByRole('button',{name:'Cancelar',exact:true}).click();
+  assert.equal((await readStoredDocument(page)).cardio.length,1);
+  await click('erase-request');
+  await page.fill('#erase-word','APAGAR');
+  await page.evaluate(()=>{
+    const original=IDBObjectStore.prototype.clear;
+    IDBObjectStore.prototype.clear=function(){
+      IDBObjectStore.prototype.clear=original;
+      const request=original.call(this);
+      queueMicrotask(()=>this.transaction.abort());
+      return request;
+    };
+  });
+  await click('erase-confirm');
+  await page.locator('#erase-error').getByText(/Limpeza não confirmada/).waitFor();
+  assert.equal((await readStoredDocument(page)).cardio.length,1);
+  await Promise.all([page.waitForEvent('load'),click('erase-confirm')]);
+  await openTab(page,'Ajustes');
+  const clean=await readStoredDocument(page);
+  assert.notEqual(clean.cycle.id,data.cycle.id);
+  assert.equal(clean.cycle.currentWeek,1);
+  assert.equal(clean.settings.vacuumDuration,45);
+  assert.equal(clean.cardio.length,0);
+  assert.ok(clean.sessions.every(s=>s.status==='planned'));
+  assert.deepEqual(errors,[]);
+});
+
 test('Auditoria: zero reps não confirma e desfazer não apaga correção posterior', async t=>{
   const {page,errors}=await openApp(t,{fixedTime:SEGUNDA_FIXA});
   await openTab(page,'Empurrar A');

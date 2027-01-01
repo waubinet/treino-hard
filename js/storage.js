@@ -586,6 +586,14 @@
       return expected;
     }
 
+    async clearRecords(state, expectedRevision) {
+      if (this.mode !== 'indexeddb' && this.mode !== 'localstorage') throw new Error('Armazenamento permanente indisponível.');
+      const fresh = Core.defaultState();
+      fresh.settings = Core.deepClone(state.settings);
+      fresh.revision = expectedRevision;
+      return this.writeDocument(fresh, expectedRevision, {clearRecords: true});
+    }
+
     async writeDocument(state, expectedRevision, options) {
       this.ensureWritable();
       const settings = options || {};
@@ -604,6 +612,16 @@
               throw conflict;
             }
             const text = JSON.stringify(normalized);
+            if (settings.clearRecords) {
+              // Uma única troca atômica do primário. Não deixar uma limpeza
+              // pendente no staging para a próxima abertura se faltar espaço.
+              localStorage.setItem(FALLBACK_KEY, text);
+              if (localStorage.getItem(FALLBACK_KEY) !== text) throw new Error('Falha ao verificar a limpeza.');
+              localStorage.removeItem(FALLBACK_SNAPSHOT_KEY);
+              localStorage.removeItem(FALLBACK_BACKUP_KEY);
+              if (this.channel) this.channel.postMessage({type: 'state-updated', revision: normalized.revision, updatedAt: normalized.updatedAt});
+              return normalized;
+            }
             const transaction = {
               app: Core.APP_ID,
               format: FALLBACK_TRANSACTION_FORMAT,
@@ -656,7 +674,8 @@
       const primary = await this.preparePrimaryForWrite(expectedRevision, settings);
       try {
         if (this.mode === 'indexeddb') {
-          const transaction = this.db.transaction(DOCUMENT_STORE, 'readwrite');
+          const stores = settings.clearRecords ? [DOCUMENT_STORE, SNAPSHOT_STORE, BACKUP_STORE] : DOCUMENT_STORE;
+          const transaction = this.db.transaction(stores, 'readwrite');
           const store = transaction.objectStore(DOCUMENT_STORE);
           const current = await requestPromise(store.get(DOCUMENT_KEY));
           const currentRaw = current === undefined ? null : JSON.stringify(current);
@@ -667,6 +686,10 @@
             throw conflict;
           }
           store.put(normalized, DOCUMENT_KEY);
+          if (settings.clearRecords) {
+            transaction.objectStore(SNAPSHOT_STORE).clear();
+            transaction.objectStore(BACKUP_STORE).clear();
+          }
           await transactionPromise(transaction);
         } else {
           const currentRaw = this.memory == null ? null : JSON.stringify(this.memory);

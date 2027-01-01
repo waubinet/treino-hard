@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.12.0 — começar do zero
+
+- Ajustes → Começar do zero exige digitar APAGAR e confirmar. Reinicia na semana 1 com novo ciclo, sem histórico, medidas, caminhadas, rotinas, decisões de progressão, arquivos de ciclos, snapshots ou cópias automáticas do armazenamento ativo. Preserva configurações, ficha, arquivos externos e material bruto de recuperação. Não executa na atualização.
+- No IndexedDB, a troca do documento e a remoção das cópias formam uma única transação. No fallback localStorage, substitui o documento antes de remover as cópias, sob bloqueio entre abas. A revisão continua crescente. Sem mudança de formato (esquema 17).
+- Para arquivar o histórico em vez de apagar, continua disponível Ciclos → Zerar periodização.
+
 ## 3.11.2 — auditoria da semana completa
 
 - Cargas anteriores e sugestões nos campos seguem a posição da série. Pular uma série na origem ou confirmar uma no destino não desloca as demais. Uma ficha já planejada pode recuperar a máquina ao iniciar, se não houver dados nesse exercício, respeitando variação e lado.

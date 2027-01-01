@@ -6,7 +6,7 @@
   const APP_ID = 'treino-hard-fofo';
   // Versão do aplicativo: muda a cada publicação funcional.
   // O esquema persistido só muda quando o formato gravado realmente muda.
-  const APP_VERSION = '3.11.2';
+  const APP_VERSION = '3.12.0';
   const SCHEMA_VERSION = 17;
   // Uma sessão pode ficar fechada por anos antes de ser reaberta.
   const MAX_PAUSED_SECONDS = 2 * 8640000000000;

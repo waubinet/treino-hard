@@ -1,5 +1,9 @@
 # Plano e evidências de teste
 
+## 3.12.0 — limpeza confirmada
+
+162 testes de dados/cache e 96 em Chrome passaram. No IndexedDB, confirmação vazia e cancelamento não apagaram a caminhada; abortar a transação preservou o registro. Nova tentativa iniciou a semana 1 com outro ciclo, sem caminhada e com duração personalizada de vacuum preservada. No fallback, revisão divergente bloqueou a limpeza e a confirmação válida removeu o snapshot. Revisão local offline: esquema 17, cache treino-hard-v3.12.0, zero erros. Logs em output/playwright/*3.12.log. Sem teste em iPhone físico.
+
 ## Rodada 3.11.2 / esquema 17 — auditoria de uso semanal
 
 - No Chrome, com dados fictícios e tela de 390 × 844, a simulação percorreu Empurrar, Puxar e Pernas A e B: mobilidade, aquecimentos, cargas, repetições, RIR, registros por lado, reaproveitamento da máquina e check-in. Foram 20 + 16 + 15 séries de trabalho em cada metade da semana, 102 equivalentes no total. FORDO mostrou 6 de 6 no domingo e 0 de 6 na segunda seguinte, com os seis registros preservados.

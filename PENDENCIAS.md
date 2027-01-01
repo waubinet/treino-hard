@@ -1,5 +1,10 @@
 # Pendências reais
 
+## 3.12.0 — limpeza local
+
+- Validar em iPhone físico com dados descartáveis. A ação vale apenas para o armazenamento ativo do navegador ou instalação onde for confirmada. Não é uma exclusão de todos os dados do site: não remove fontes antigas de migração, material bruto de recuperação, arquivos baixados ou cópias em outros aparelhos.
+- Em localStorage não há transação entre chaves. Se o navegador interromper a execução após gravar o ciclo novo e antes de remover as cópias, conferir o inventário em Ajustes e repetir a limpeza antes de iniciar os registros reais.
+
 ## 3.11.2 — auditoria semanal
 
 - Validação de uso em Chrome com dados fictícios. Faltam iPhone físico (Safari, PWA e cronômetro em segundo plano), instalação nativa e leitor de tela real. Sem reprodução individual de todo o catálogo ou importação de arquivos pessoais do relógio.

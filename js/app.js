@@ -2339,6 +2339,11 @@
         element('p', {className: 'fine-print', text: 'O backup criptografado usa AES-GCM de 256 bits com chave derivada por PBKDF2-SHA-256, salt e vetor de inicialização aleatórios. A senha não é gravada em lugar nenhum: sem ela o arquivo não pode ser aberto. A importação reconhece os dois formatos.'})
       ]),
       renderStorageInventory(),
+      element('section', {className:'card'}, [
+        element('h3', {text:'Começar do zero'}),
+        element('p', {text:'Apaga o histórico e as cópias internas deste navegador. Mantém a ficha e os ajustes. Para guardar o histórico, use Zerar periodização em Ciclos.'}),
+        button('Apagar todos os registros e começar do zero', 'erase-request', 'danger-button')
+      ]),
       element('section', {className: 'privacy-box'}, [
         element('strong', {text: 'Privacidade local'}),
         element('p', {text: 'Os registros ficam no armazenamento deste navegador para esta origem web. Eles não são criptografados e podem ser acessados por pessoas com acesso ao mesmo perfil do aparelho ou por páginas servidas sob a mesma origem. Mantenha backups em local seguro.'}),
@@ -3046,6 +3051,41 @@
       state.settings.equipmentLoadSteps = state.settings.equipmentLoadSteps.filter(item =>
         Core.equipmentLoadStepKey(item.exerciseId, item.variationId, item.machineId) !== key);
       if (state.settings.equipmentLoadSteps.length !== previousLength) await persist('Degrau personalizado removido; o padrão voltou a valer.', true);
+      return;
+    }
+    if (action === 'erase-request') {
+      openModal('Apagar registros deste navegador?', element('div', {}, [
+        element('p', {text:'A semana 1 começará sem treinos, ciclos anteriores, recordes, medidas, caminhadas, rotinas, rascunhos ou atividades importadas. Cópias automáticas e snapshots também serão apagados. Não há como desfazer.'}),
+        element('p', {text:'A ficha, os ajustes, os arquivos exportados e os dados brutos de recuperação ficam preservados. Para guardar uma cópia, cancele e exporte o JSON antes.'}),
+        field('Digite APAGAR para confirmar', element('input', {className:'input', attrs:{id:'erase-word',autocomplete:'off'}})),
+        element('div', {attrs:{role:'alert',id:'erase-error'}}),
+        element('div', {className:'button-row'}, [button('Cancelar','close-modal','secondary-button'),button('Apagar definitivamente','erase-confirm','danger-button')])
+      ]));
+      return;
+    }
+    if (action === 'erase-confirm') {
+      const input = document.getElementById('erase-word');
+      const message = document.getElementById('erase-error');
+      if (target.disabled || !input) return;
+      if (input.value.trim() !== 'APAGAR') {
+        message.textContent = 'Digite APAGAR em letras maiúsculas.';
+        input.focus();
+        return;
+      }
+      target.disabled = true;
+      try {
+        if (!(await flushInputSave()) || measurementSaving) throw new Error('Verifique o salvamento antes de continuar.');
+        if (!input.isConnected || input.value.trim() !== 'APAGAR') return;
+        state = await storage.clearRecords(state, persistedRevision);
+        persistedRevision = state.revision;
+        measurementDraft = null;
+        clearSessionActions();
+        try { global.localStorage.removeItem(exportKey); } catch { /* preferência opcional */ }
+        global.location.reload();
+      } catch (error) {
+        message.textContent = 'Limpeza não confirmada. ' + error.message;
+        target.disabled = false;
+      }
       return;
     }
     if (action === 'cycle-reset-request') {
