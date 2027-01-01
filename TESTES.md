@@ -1,5 +1,9 @@
 # Plano e evidências de teste
 
+## 3.13.0 — aviso após seis fichas
+
+164/164 testes de lógica e dados; 99/99 de navegador. Em Chrome 390 × 844, a semana pelos controles mostrou o aviso somente no sexto resumo. Cenários separados: avançar 1 → 2, manter 2, avançar 7 → deload e encerrar 8 sem nova semana. Conferida igualdade das sessões após recarga. Teste de lógica exclui repetição, parcial, cancelamento, remarcação e semana distinta. Sintaxe e revisão local offline passaram, esquema 17, cache treino-hard-v3.13.0, zero erros de página/console. Logs locais em output/playwright/*3.13.0.log.
+
 ## 3.12.1 — oito semanas e recuperação
 
 163/163 testes de lógica/dados e 98/98 no Chrome. Sintaxe aprovada. Recarga offline local confirmada, versão e cache 3.12.1, esquema 17, zero erros de página/console. Logs locais em output/playwright/{unit,browser,local}-3.12.1.log.

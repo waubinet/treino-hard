@@ -1,5 +1,9 @@
 # Pendências reais
 
+## 3.13.0 — aviso de semana
+
+- Conferir o aviso no iPhone físico quando o teste no aparelho for retomado. Se fechar o resumo, a seleção manual de semana continua disponível. A contagem usa as fichas concluídas da semana de periodização no ciclo atual, não as datas do FORDO.
+
 ## 3.12.1 — auditoria do ciclo
 
 - Continuam pendentes o iPhone físico, bloqueio da tela, instalação nativa, leitor de tela real e arquivos pessoais do relógio. A simulação usa dados artificiais.

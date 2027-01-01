@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.13.0 — aviso de semana concluída
+
+- Ao salvar a sexta ficha distinta da semana de periodização ativa, o resumo oferece continuar ou iniciar a próxima semana. Fechar mantém a semana. A escolha não depende do dia da semana nem altera os registros concluídos.
+- A passagem da semana 7 para a 8 identifica o deload. Ao finalizar a 8, o resumo orienta como arquivar o ciclo, sem reiniciar ou apagar nada. Mesma ficha, periodização e esquema 17.
+
 ## 3.12.1 — auditoria do ciclo completo
 
 - Ao atingir o topo da faixa com RIR dentro da meta, a recomendação pede revisão se faltar carga ou se ela for zero em alguma série de trabalho. Não altera as cargas registradas.

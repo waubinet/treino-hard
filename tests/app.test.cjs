@@ -214,6 +214,25 @@ test('Sem carga válida em todas as séries, o topo da faixa não autoriza aumen
   assert.equal(recommendation().code,'review');
 });
 
+test('Aviso exige seis fichas distintas concluídas na mesma semana do ciclo ativo',()=>{
+  const {Core,Data}=boot();
+  const state=Core.defaultState();
+  state.sessions=Data.WORKOUTS.map(({id})=>({id,workoutId:id,week:1,status:'completed'}));
+  const last=state.sessions.at(-1);
+  const ready=()=>Core.completedCycleWeek(state,last.id);
+  assert.equal(ready(),true);
+  state.sessions.push({...last,id:'duplicada'});
+  assert.equal(ready(),false);
+  state.sessions.pop();
+  for(const status of ['partial','cancelled','rescheduled','started','planned']){
+    state.sessions[0].status=status;
+    assert.equal(ready(),false);
+  }
+  state.sessions[0].status='completed';
+  state.sessions[0].week=2;
+  assert.equal(ready(),false);
+});
+
 function completedLog(app, exerciseId, week, reps, rir, status = 'completed') {
   app.context.__exerciseId = exerciseId;
   app.context.__week = week;

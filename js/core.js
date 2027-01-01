@@ -6,7 +6,7 @@
   const APP_ID = 'treino-hard-fofo';
   // Versão do aplicativo: muda a cada publicação funcional.
   // O esquema persistido só muda quando o formato gravado realmente muda.
-  const APP_VERSION = '3.12.1';
+  const APP_VERSION = '3.13.0';
   const SCHEMA_VERSION = 17;
   // Uma sessão pode ficar fechada por anos antes de ser reaberta.
   const MAX_PAUSED_SECONDS = 2 * 8640000000000;
@@ -1825,6 +1825,15 @@
     return `"${text.replace(/"/g, '""')}"`;
   }
 
+  function completedCycleWeek(state, sessionId) {
+    const week = state.cycle.currentWeek;
+    const done = state.sessions.filter(s => s.week === week && s.status === 'completed');
+    const last = done.find(s => s.id === sessionId);
+    if (!last || done.some(s => s.id !== sessionId && s.workoutId === last.workoutId)) return false;
+    const ids = new Set(done.map(s => s.workoutId));
+    return Data.WORKOUTS.every(workout => ids.has(workout.id));
+  }
+
   function backupDue(state,at,now=Date.now()) {
     if (!(at>0) || now-at <= 14*86400000) return false;
     return state.sessions.concat(state.archives.flatMap(a=>a.sessions)).some(s=>s.status!=='planned' && Date.parse(s.updatedAt)>at) ||
@@ -2059,6 +2068,7 @@
     normalizeSettings,
     normalizeEquipmentLoadSteps,
     defaultState,
+    completedCycleWeek,
     normalizeSet,
     isSetConfirmed,
     assertStateLimits,

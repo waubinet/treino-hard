@@ -977,6 +977,52 @@ test('Auditoria semanal: recarregar correção de outra aba invalida desfazer e 
   assert.deepEqual(errors,[]);
 });
 
+test('Aviso de semana: manter, avançar, deload e fim do ciclo', {timeout:90000},async t=>{
+  const {page,errors}=await openApp(t,{fixedTime:SEGUNDA_FIXA,viewport:{width:390,height:844}});
+  const seed=await readStoredDocument(page);
+  for(const week of [1,2,7,8]){
+    const data=await page.evaluate(({seed,week})=>{
+      seed.cycle.currentWeek=week;
+      for(const [i,s] of seed.sessions.entries()){
+        THFCore.replaceSessionPrescription(s,week,seed.settings);
+        const at='2026-08-10T10:00:00.000Z';
+        Object.assign(s,{status:i===0?'started':'completed',actualDate:'2026-08-10',startedAt:at,completedAt:i===0?'':at});
+        for(const log of s.exercises){
+          log.completed=true;
+          for(const set of log.sets)Object.assign(set,{load:'20',reps:'12',rir:'3',status:'completed',completedAt:at});
+        }
+      }
+      return seed;
+    },{seed,week});
+    await writeStoredDocument(page,data);
+    await reloadApp(page);
+    await openTab(page,'Empurrar A');
+    await page.locator('[data-action=session-complete].success-button').click();
+    const prompt=page.locator('#week-prompt');
+    await prompt.waitFor({timeout:6000});
+    const before=await readStoredDocument(page);
+    assert.equal(before.cycle.currentWeek,week);
+    if(week===8){
+      assert.match(await prompt.innerText(),/concluiu o deload/);
+      assert.equal(await prompt.locator('button').count(),0);
+    }else if(week===2){
+      await prompt.locator('[data-action=week-stay]').click();
+      assert.equal(await prompt.count(),0);
+    }else{
+      const advance=prompt.locator('[data-action=week-advance]');
+      if(week===7)assert.match(await advance.innerText(),/Deload/);
+      await advance.click();
+      await prompt.getByText(/selecionada/).waitFor({timeout:6000});
+    }
+    await fecharResumo(page);
+    await reloadApp(page);
+    const after=await readStoredDocument(page);
+    assert.equal(after.cycle.currentWeek,[1,7].includes(week)?week+1:week);
+    assert.deepEqual(after.sessions,before.sessions);
+  }
+  assert.deepEqual(errors,[]);
+});
+
 test('Histórico no mesmo dia: anterior mais recente sem antecipar a sessão seguinte',async t=>{
   const {page,errors}=await openApp(t,{fixedTime:SEGUNDA_FIXA});
   const data=await readStoredDocument(page);
@@ -1124,6 +1170,8 @@ test('Semana móvel: seis fichas consecutivas, lados separados, domingo e retorn
     }
     await page.locator('[name=check-energy]').nth(1).check();
     await page.locator('[data-action=session-complete].success-button').click();
+    await page.locator('[data-action=summary-today]').waitFor();
+    assert.equal(await page.locator('#week-prompt').count(),day===5?1:0);
     await fecharResumo(page);
     await waitStatus(page,'Concluído');
     const data=await readStoredDocument(page);

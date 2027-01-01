@@ -2614,6 +2614,25 @@
   }
 
   // Resumo factual do que foi registrado. Sem pontuação nem gamificação.
+  function weekPrompt(session) {
+    if (!Core.completedCycleWeek(state, session.id)) return null;
+    const week = session.week;
+    const next = week + 1;
+    return element('section', {className:'info-box', attrs:{id:'week-prompt'}}, [
+      element('h3', {text:'Semana ' + week + ' concluída · 6 de 6 treinos'}),
+      week === 8
+        ? element('p', {text:'Você concluiu o deload. Para iniciar outro ciclo e guardar o histórico, vá a Ciclos → Zerar periodização.'})
+        : element('div', {}, [
+          element('p', {text:'Quer avançar para a semana ' + next + (next === 8 ? ' (deload)' : '') + '? Os treinos concluídos não mudam.'}),
+          element('div', {className:'button-row'}, [
+            button('Continuar na semana ' + week, 'week-stay', 'secondary-button'),
+            button('Iniciar semana ' + next + (next === 8 ? ' · Deload' : ''), 'week-advance', 'primary-button', {sessionId:session.id,week:String(week)})
+          ]),
+          element('p', {attrs:{role:'alert',id:'week-error'}})
+        ])
+    ]);
+  }
+
   function showSessionSummary(session, status) {
     const workout = Core.sessionWorkout(session);
     const progresso = exerciseProgress(session);
@@ -2635,6 +2654,7 @@
 
     openModal(status === 'completed' ? 'Treino concluído' : 'Treino encerrado como parcial', element('div', {}, [
       element('p', {className: 'cdetail', text: `${workout.label} · Semana ${session.week}`}),
+      status === 'completed' ? weekPrompt(session) : null,
       element('div', {className: 'split-list'}, [
         linha('Duração', session.durationSeconds ? formatDuration(session.durationSeconds) : 'não registrada'),
         linha('Exercícios', `${progresso.done}/${progresso.total}`),
@@ -3180,6 +3200,31 @@
     if (action === 'mobility-skip') { await toggleMobility(session, target.dataset.exerciseId, 'skipped'); return; }
     if (action === 'goto-exercise') {
       focusExercise(session, target.dataset.exerciseId);
+      return;
+    }
+    if (action === 'week-stay') {
+      document.getElementById('week-prompt')?.remove();
+      dom.modal.querySelector('[data-action=summary-today]')?.focus();
+      announce('Semana atual mantida.');
+      return;
+    }
+    if (action === 'week-advance') {
+      const week = Number(target.dataset.week);
+      if (target.disabled || week !== state.cycle.currentWeek || week >= 8 ||
+          !Core.completedCycleWeek(state,target.dataset.sessionId)) return;
+      const prompt = target.closest('#week-prompt');
+      const stay = prompt.querySelector('[data-action=week-stay]');
+      target.disabled = stay.disabled = true;
+      try {
+        if (!await changeCycleWeek(week+1)) throw new Error('Confira o salvamento em Ajustes.');
+        if (prompt.isConnected) {
+          prompt.replaceChildren(element('strong',{text:'Semana ' + (week+1) + ' selecionada para os próximos treinos.'}));
+          dom.modal.querySelector('[data-action=summary-today]')?.focus();
+        }
+      } catch (error) {
+        prompt.querySelector('#week-error').textContent = 'Não foi possível avançar. ' + error.message;
+        target.disabled = stay.disabled = false;
+      }
       return;
     }
     if (action === 'summary-evolution') { closeModal(); activateTab('evolution', true); return; }
@@ -3814,7 +3859,7 @@
     state.sessions.forEach(session => {
       if (session.plannedDate >= today && replacePlannedSessionPrescription(session, nextWeek)) updated += 1;
     });
-    await persist(`Semana alterada para ${nextWeek}; ${updated} sessão(ões) ainda vazia(s) foram atualizadas.`, true);
+    return persist(`Semana alterada para ${nextWeek}; ${updated} sessão(ões) ainda vazia(s) foram atualizadas.`, true);
   }
 
   async function resetCycle() {
