@@ -131,6 +131,90 @@ test('Limpeza local: confirmação, falha e semana 1 sem registros', async t=>{
   assert.deepEqual(errors,[]);
 });
 
+test('Oito semanas: 48 sessões, progressão, deload, exportação, limpeza e restauração', {timeout:240000}, async t=>{
+  const {page,errors}=await openApp(t,{fixedTime:SEGUNDA_FIXA,viewport:{width:390,height:844}});
+  for(let week=1;week<=8;week++){
+    await page.clock.setFixedTime(new Date(2026,7,10+7*(week-1),8));
+    await reloadApp(page);
+    await page.locator('[data-action=cycle-week-set][data-week="'+week+'"]').click();
+    await page.waitForFunction(w=>document.querySelector('[data-action=cycle-week-set][data-week="'+w+'"]').getAttribute('aria-pressed')==='true',week);
+    const data=await readStoredDocument(page);
+    assert.equal(data.sessions.length,week*6);
+    const result=await page.evaluate(data=>{
+      const codes={}, totals=[];
+      const date=data.sessions.at(-1).plannedDate;
+      data.measurements.push(THFCore.normalizeMeasurement({date,weight:'90',thighLeft:'57',thighRight:'58'},data.measurements.length));
+      data.cardio.push(THFCore.normalizeCardio({date,durationMinutes:25},data.cardio.length));
+      data.homeRoutines.push(THFCore.normalizeHomeRoutine({date,durationSeconds:15},data.homeRoutines.length));
+      for(const s of data.sessions.slice(-6)){
+        if(s.status!=='planned'||s.week!==data.cycle.currentWeek)throw Error('Semana incorreta');
+        const at=s.plannedDate+'T11:00:00.000Z';
+        Object.assign(s,{actualDate:s.plannedDate,startedAt:at,status:'completed',completedAt:s.plannedDate+'T12:00:00.000Z',durationSeconds:3600,updatedAt:at});
+        let total=0;
+        for(const log of s.exercises){
+          log.completed=true;
+          if(!log.sets.length)continue;
+          const ex=THFCore.sessionExercise(s,log.exerciseId);
+          const p=THFData.prescriptionFor(ex,s.week,false);
+          const work=log.sets.filter(x=>x.type==='work');
+          if(work.length!==p.sets || p.label!==log.prescriptionSnapshot.label)throw Error(log.exerciseId);
+          total+=p.sets*(log.side==='bilateral'?1:0.5);
+          for(const set of log.sets)Object.assign(set,{status:'completed',completedAt:at,load:set.type==='warmup'?'5':String((log.side==='left'?15:25)+s.week),reps:String(p.max),rir:String(p.rirMin)});
+          const rec=()=>THFCore.sessionProgressionRecommendation(ex,log,s,data.settings,data.sessions,[]);
+          const code=rec().code;
+          codes[code]=(codes[code]||0)+1;
+          const saved={...work[0]};
+          for(const override of [{load:''},{status:'pain'},{rir:''},{reps:String(p.min-1)}]){
+            Object.assign(work[0],override);
+            if(rec().code==='increase')throw Error('Aumento indevido: '+log.exerciseId);
+            Object.assign(work[0],saved);
+          }
+        }
+        totals.push(total);
+      }
+      return {data:THFCore.normalizeState(data),codes,totals};
+    },data);
+    assert.equal(result.data.cycle.currentWeek,week);
+    assert.deepEqual(Object.keys(result.codes),[week===8?'none':'increase']);
+    if(week<8)assert.deepEqual(result.totals,[20,16,15,20,16,15]);
+    else assert.ok(result.totals.every((v,i)=>v<[20,16,15][i%3]));
+    t.diagnostic('Semana '+week+': '+result.totals.join('/')+' '+JSON.stringify(result.codes));
+    await writeStoredDocument(page,result.data);
+    await page.clock.setFixedTime(new Date(2026,7,16+7*(week-1),8));
+    await reloadApp(page);
+    await openTab(page,'Evolução');
+    assert.match(await page.locator('#fordo').innerText(),/6 de 6 planejados/);
+    if(week===8)assert.equal(await page.locator('#fordo li').count(),0);
+  }
+  const before=await readStoredDocument(page);
+  await openTab(page,'Ajustes');
+  const file=await downloadToDisk(page,scratchDir(t),()=>page.locator('[data-action=export-json]').last().click());
+  await page.locator('[data-action=erase-request]').click();
+  await page.fill('#erase-word','APAGAR');
+  await Promise.all([page.waitForEvent('load'),page.locator('[data-action=erase-confirm]').click()]);
+  await openTab(page,'Ajustes');
+  const empty=await readStoredDocument(page);
+  for(const key of ['sessions','cardio','measurements','homeRoutines'])assert.equal(empty[key].length,0);
+  await page.locator('#import-file').setInputFiles(file.target);
+  await page.locator('[data-action=import-confirm]').click();
+  await page.waitForFunction(()=>document.getElementById('save-state').textContent.includes('Importação concluída'));
+  const restored=await readStoredDocument(page);
+  assert.deepEqual(restored.sessions,before.sessions);
+  assert.deepEqual(restored.settings,before.settings);
+  for(const key of ['cardio','measurements','homeRoutines']){
+    assert.equal(before[key].length,8);
+    assert.deepEqual(restored[key],before[key]);
+  }
+  await openTab(page,'Ciclos');
+  await page.locator('[data-action=cycle-reset-request]').click();
+  await page.locator('[data-action=cycle-reset-confirm]').click();
+  await page.locator('#app-modal').waitFor({state:'hidden'});
+  const next=await readStoredDocument(page);
+  assert.equal(next.cycle.currentWeek,1);
+  assert.equal(next.archives[0].sessions.length,48);
+  assert.deepEqual(errors,[]);
+});
+
 test('Auditoria: zero reps não confirma e desfazer não apaga correção posterior', async t=>{
   const {page,errors}=await openApp(t,{fixedTime:SEGUNDA_FIXA});
   await openTab(page,'Empurrar A');
@@ -890,6 +974,27 @@ test('Auditoria semanal: recarregar correção de outra aba invalida desfazer e 
   assert.equal(await first(page).locator('[data-field=reps]').inputValue(),'14');
   assert.equal(await undo.count(),0);
   assert.equal(await page.locator('#timer-bar').isHidden(),true);
+  assert.deepEqual(errors,[]);
+});
+
+test('Histórico no mesmo dia: anterior mais recente sem antecipar a sessão seguinte',async t=>{
+  const {page,errors}=await openApp(t,{fixedTime:SEGUNDA_FIXA});
+  const data=await readStoredDocument(page);
+  const current=data.sessions[3];
+  const date=current.plannedDate;
+  Object.assign(current,{status:'started',startedAt:date+'T14:00:00.000Z',actualDate:date});
+  for(const hour of [10,12,16]){
+    const s=await page.evaluate(({date})=>THFCore.createSession('push_a',date,1),{date});
+    const stamp=date+'T'+hour+':00:00.000Z';
+    Object.assign(s,{status:'partial',actualDate:date,startedAt:stamp,completedAt:stamp});
+    Object.assign(s.exercises[0].sets.find(x=>x.type==='work'),{load:String(hour*2),reps:'12',status:'completed',completedAt:stamp});
+    data.sessions.push(s);
+  }
+  await writeStoredDocument(page,data);
+  await reloadApp(page);
+  await openTab(page,'Empurrar B');
+  const input=page.locator('#exercicio-chest_press_machine .set-row:not(.is-warmup) [data-field=load]').first();
+  assert.equal(await input.getAttribute('placeholder'),'24');
   assert.deepEqual(errors,[]);
 });
 

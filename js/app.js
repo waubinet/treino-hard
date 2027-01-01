@@ -316,9 +316,7 @@
   // continua sendo um campo de texto que o usuário edita quando trocar de
   // aparelho. Nada além do nome do equipamento é herdado.
   function herdarMaquinas(session) {
-    const anteriores = allSessions()
-      .filter(item => item.id !== session.id && ['completed', 'partial'].includes(item.status))
-      .sort((a, b) => (b.actualDate || b.plannedDate).localeCompare(a.actualDate || a.plannedDate));
+    const anteriores = sessoesAnteriores(session);
     session.exercises.forEach(log => {
       if (log.machineId || Core.hasExerciseExecutionData(log)) return;
       for (const anterior of anteriores) {
@@ -1745,11 +1743,15 @@
 
   function sessoesAnteriores(currentSession) {
     const limite = currentSession.actualDate || currentSession.plannedDate;
+    const inicio = currentSession.startedAt || currentSession.completedAt;
+    const horario = s => s.startedAt || s.completedAt || '';
     return allSessions()
       .filter(session => session.id !== currentSession.id
         && ['completed', 'partial'].includes(session.status)
-        && (session.actualDate || session.plannedDate) <= limite)
-      .sort((a, b) => (b.actualDate || b.plannedDate).localeCompare(a.actualDate || a.plannedDate));
+        && ((session.actualDate || session.plannedDate) < limite ||
+          ((session.actualDate || session.plannedDate) === limite && (!inicio || horario(session) < inicio))))
+      .sort((a, b) => (b.actualDate || b.plannedDate).localeCompare(a.actualDate || a.plannedDate) ||
+        horario(b).localeCompare(horario(a)));
   }
 
   function registroDeExecucao(session, log) {
@@ -2440,11 +2442,11 @@
 
   function markSessionStarted(session) {
     if (session.status !== 'planned') return;
-    // As fichas B já existiam quando a máquina foi identificada na ficha A.
-    herdarMaquinas(session);
     session.status = 'started';
     session.startedAt = new Date().toISOString();
     session.actualDate = Core.localDateKey();
+    // Uma pendência iniciada hoje pode ter referências após a data planejada.
+    herdarMaquinas(session);
     session.updatedAt = session.startedAt;
   }
 

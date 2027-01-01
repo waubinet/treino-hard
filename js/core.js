@@ -6,7 +6,7 @@
   const APP_ID = 'treino-hard-fofo';
   // Versão do aplicativo: muda a cada publicação funcional.
   // O esquema persistido só muda quando o formato gravado realmente muda.
-  const APP_VERSION = '3.12.0';
+  const APP_VERSION = '3.12.1';
   const SCHEMA_VERSION = 17;
   // Uma sessão pode ficar fechada por anos antes de ser reaberta.
   const MAX_PAUSED_SECONDS = 2 * 8640000000000;
@@ -1774,6 +1774,9 @@
     if (rirs.some(value => value == null)) return {code: 'review', message: 'RIR não informado. O resultado foi salvo, mas não é seguro sugerir aumento somente pelas repetições.'};
     const rirWithinTarget = rirs.every(value => value >= prescription.rirMin && value <= prescription.rirMax);
     if (reps.every(value => value >= prescription.max) && rirWithinTarget) {
+      if (workSets.some(set => !(Number(set.load) > 0))) {
+        return {code: 'review', message: 'Falta uma carga positiva em pelo menos uma série de trabalho. Confira o registro antes de avaliar um aumento.'};
+      }
       const step = loadStepFor(exercise, configuredStep);
       const loads = workSets.map(set => Number(set.load) || 0);
       const uniform = loads.every(value => value > 0 && value === loads[0]);

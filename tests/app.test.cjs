@@ -199,6 +199,21 @@ async function encryptedRawJson(app, plaintext, password, options = {}) {
   });
 }
 
+test('Sem carga válida em todas as séries, o topo da faixa não autoriza aumento',()=>{
+  const {Core,Data}=boot();
+  const exercise=Data.CATALOG.chest_press_machine;
+  const log=Core.createExerciseLog(exercise,1);
+  const sets=log.sets.filter(s=>s.type==='work');
+  for(const s of sets)Object.assign(s,{load:'',reps:'15',rir:'3',status:'completed',completedAt:'2026-08-10T11:00:00.000Z'});
+  const recommendation=()=>Core.doubleProgressionRecommendation(exercise,log,1);
+  assert.equal(recommendation().code,'review');
+  for(const s of sets)s.load='30';
+  sets[0].load='0';
+  assert.equal(recommendation().code,'review');
+  sets[0].load='';
+  assert.equal(recommendation().code,'review');
+});
+
 function completedLog(app, exerciseId, week, reps, rir, status = 'completed') {
   app.context.__exerciseId = exerciseId;
   app.context.__week = week;
@@ -210,6 +225,7 @@ function completedLog(app, exerciseId, week, reps, rir, status = 'completed') {
     const log = THFCore.createExerciseLog(exercise, __week);
     log.sets.filter(set => set.type === 'work').forEach(set => {
       set.reps = String(__reps);
+      set.load = '30';
       set.rir = __rir;
       set.status = __status;
       set.completedAt = '2026-08-08T12:00:00.000Z';
@@ -550,6 +566,7 @@ test('confirmação explícita e snapshot histórico governam a progressão', ()
       set.reps = '12';
       set.rir = '2';
       set.status = 'completed';
+      set.load = '30';
     });
     const beforeConfirmation = THFCore.doubleProgressionRecommendation(exercise, log, 7);
     log.sets.filter(set => set.type === 'work').forEach(set => { set.completedAt = '2026-08-08T12:00:00.000Z'; });

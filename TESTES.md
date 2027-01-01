@@ -1,5 +1,14 @@
 # Plano e evidências de teste
 
+## 3.12.1 — oito semanas e recuperação
+
+163/163 testes de lógica/dados e 98/98 no Chrome. Sintaxe aprovada. Recarga offline local confirmada, versão e cache 3.12.1, esquema 17, zero erros de página/console. Logs locais em output/playwright/{unit,browser,local}-3.12.1.log.
+
+- Chrome 390 × 844, relógio simulado: seleção das oito semanas pela interface, séries sintéticas gravadas no banco descartável usando as sessões planejadas pelo app, FORDO 6/6 em cada domingo. Não equivale a 48 treinos digitados à mão. O cenário semanal separado opera os controles reais de cada treino.
+- Semanas 1–7: 102 séries equivalentes por semana; deload 14/12/10/14/12/9 = 71. Total 785. Testados por registro o topo com RIR correto e controles negativos de carga ausente, dor, RIR ausente e repetições insuficientes. Nenhum aumento no deload. Teste separado de ordenação com três referências no mesmo dia.
+- Exportação JSON → limpeza confirmada → importação pela interface → igualdade das 48 sessões, ajustes, oito medições bilaterais, oito caminhadas e oito rotinas. Reinício com arquivamento das 48 sessões. Testes separados de falha de gravação, importação inválida, pausa, remarcação e reabertura.
+- 49 vínculos para 42 IDs do YouTube, 44 classificados como exatos e cinco guias gerais, três externos. Conferência por amostras visuais, incluindo novas tentativas no YouTube quando anúncio ou carregamento impediram a inspeção incorporada. Entre os trechos: voador com pegadores, puxadas supinada e neutra, remada com anilhas, agachamento livre e Smith. Não equivale à reprodução integral nem à confirmação de todos os players incorporados. Logs locais video312.log, video2.log, video3.log e video4.log.
+
 ## 3.12.0 — limpeza confirmada
 
 162 testes de dados/cache e 96 em Chrome passaram. No IndexedDB, confirmação vazia e cancelamento não apagaram a caminhada; abortar a transação preservou o registro. Nova tentativa iniciou a semana 1 com outro ciclo, sem caminhada e com duração personalizada de vacuum preservada. No fallback, revisão divergente bloqueou a limpeza e a confirmação válida removeu o snapshot. Revisão local offline: esquema 17, cache treino-hard-v3.12.0, zero erros. Logs em output/playwright/*3.12.log. Sem teste em iPhone físico.

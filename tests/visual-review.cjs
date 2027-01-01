@@ -9,7 +9,7 @@ const crypto = require('node:crypto');
 const assert = require('node:assert/strict');
 const {readLegacyState} = require('./legacy-fixture.cjs');
 const ROOT = path.resolve(__dirname, '..');
-const OUTPUT = path.join(ROOT, 'output', 'playwright', process.env.REVIEW_URL ? '3.12.0-public' : '3.12.0-local');
+const OUTPUT = path.join(ROOT, 'output', 'playwright', process.env.REVIEW_URL ? '3.12.1-public' : '3.12.1-local');
 
 async function main() {
   let server;
@@ -93,7 +93,7 @@ async function main() {
       storage.close();
       return data;
     });
-    assert.equal(migration.version, '3.12.0');
+    assert.equal(migration.version, '3.12.1');
     assert.equal(migration.schema, 17);
     assert.equal(migration.history, 4);
     assert.deepEqual(migration.curl, ['bilateral']);
@@ -190,7 +190,7 @@ async function main() {
     await page.evaluate(() => navigator.serviceWorker.ready);
     await page.reload({waitUntil: 'networkidle'});
     const caches = await page.evaluate(() => globalThis.caches.keys());
-    assert.ok(caches.includes('treino-hard-v3.12.0'));
+    assert.ok(caches.includes('treino-hard-v3.12.1'));
     await context.setOffline(true);
     await page.reload({waitUntil: 'domcontentloaded'});
     await ready();

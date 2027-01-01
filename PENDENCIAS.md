@@ -1,5 +1,10 @@
 # Pendências reais
 
+## 3.12.1 — auditoria do ciclo
+
+- Continuam pendentes o iPhone físico, bloqueio da tela, instalação nativa, leitor de tela real e arquivos pessoais do relógio. A simulação usa dados artificiais.
+- Vídeos: revisão por amostragem de trechos de cada vínculo, não certificação integral ou garantia de disponibilidade futura. O guia de vacuum sentado demonstra a técnica deitada e o guia de remada sem apoio demonstra apoio peitoral. Ambos são sinalizados como movimento-base. Não foram promovidos a correspondência exata.
+
 ## 3.12.0 — limpeza local
 
 - Validar em iPhone físico com dados descartáveis. A ação vale apenas para o armazenamento ativo do navegador ou instalação onde for confirmada. Não é uma exclusão de todos os dados do site: não remove fontes antigas de migração, material bruto de recuperação, arquivos baixados ou cópias em outros aparelhos.

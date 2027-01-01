@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.12.1 — auditoria do ciclo completo
+
+- Ao atingir o topo da faixa com RIR dentro da meta, a recomendação pede revisão se faltar carga ou se ela for zero em alguma série de trabalho. Não altera as cargas registradas.
+- Histórico e busca de máquina respeitam data e horário. Duas sessões no mesmo dia não fazem uma execução posterior aparecer como referência anterior. Ao iniciar uma pendência, a busca usa a data efetiva.
+- Ficha, periodização, catálogo e formato dos dados (esquema 17) preservados. Novo teste de oito semanas, exportação, limpeza, restauração integral das sessões e arquivamento.
+
 ## 3.12.0 — começar do zero
 
 - Ajustes → Começar do zero exige digitar APAGAR e confirmar. Reinicia na semana 1 com novo ciclo, sem histórico, medidas, caminhadas, rotinas, decisões de progressão, arquivos de ciclos, snapshots ou cópias automáticas do armazenamento ativo. Preserva configurações, ficha, arquivos externos e material bruto de recuperação. Não executa na atualização.
